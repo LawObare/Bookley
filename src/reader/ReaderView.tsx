@@ -31,8 +31,10 @@ import {
 } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
 import {
+  ERASER_SIZES,
   FOUNTAIN_INKS,
   HIGHLIGHTER_TINTS,
+  type EraserSize,
   type MarkupSubtool,
   type ReaderTool,
 } from './annotationUtils';
@@ -98,6 +100,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [activeHighlightColor, setActiveHighlightColor] = useState<string>(
     HIGHLIGHTER_TINTS[0].color,
   );
+  const [eraserSize, setEraserSize] = useState<EraserSize>('M');
+  const eraserRadius = ERASER_SIZES.find((s) => s.id === eraserSize)?.radius ?? 20;
   const [undoStack, setUndoStack] = useState<AnnotationRecord[][]>([]);
   const [redoStack, setRedoStack] = useState<AnnotationRecord[][]>([]);
 
@@ -444,6 +448,22 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [pushUndoSnapshot],
   );
 
+  const handleApplyPageAnnotations = useCallback(
+    (pageNumber: number, nextPageAnnotations: AnnotationRecord[]) => {
+      pushUndoSnapshot();
+      void db.transaction('rw', db.annotations, async () => {
+        await db.annotations
+          .where('[bookId+pageNumber]')
+          .equals([book.id, pageNumber])
+          .delete();
+        if (nextPageAnnotations.length > 0) {
+          await db.annotations.bulkPut(nextPageAnnotations);
+        }
+      });
+    },
+    [book.id, pushUndoSnapshot],
+  );
+
   const restoreAnnotationsSnapshot = useCallback(
     async (snapshot: AnnotationRecord[]) => {
       await db.transaction('rw', db.annotations, async () => {
@@ -651,9 +671,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           markupSubtool={markupSubtool}
           activeInkColor={activeInkColor}
           activeHighlightColor={activeHighlightColor}
+          eraserRadius={eraserRadius}
           onAddAnnotation={handleAddAnnotation}
           onUpdateAnnotation={handleUpdateAnnotation}
           onDeleteAnnotation={handleDeleteAnnotation}
+          onApplyPageAnnotations={handleApplyPageAnnotations}
         />
       );
     },
@@ -670,9 +692,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       markupSubtool,
       activeInkColor,
       activeHighlightColor,
+      eraserRadius,
       handleAddAnnotation,
       handleUpdateAnnotation,
       handleDeleteAnnotation,
+      handleApplyPageAnnotations,
     ],
   );
 
@@ -1034,9 +1058,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                   markupSubtool={markupSubtool}
                   activeInkColor={activeInkColor}
                   activeHighlightColor={activeHighlightColor}
+                  eraserRadius={eraserRadius}
                   onAddAnnotation={handleAddAnnotation}
                   onUpdateAnnotation={handleUpdateAnnotation}
                   onDeleteAnnotation={handleDeleteAnnotation}
+                  onApplyPageAnnotations={handleApplyPageAnnotations}
                 />
               );
             })}
@@ -1052,12 +1078,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             markupSubtool={markupSubtool}
             activeInkColor={activeInkColor}
             activeHighlightColor={activeHighlightColor}
+            eraserSize={eraserSize}
             canUndo={undoStack.length > 0}
             canRedo={redoStack.length > 0}
             onSelectTool={setActiveTool}
             onSelectMarkupSubtool={setMarkupSubtool}
             onSelectInkColor={setActiveInkColor}
             onSelectHighlightColor={setActiveHighlightColor}
+            onSelectEraserSize={setEraserSize}
             onUndo={handleUndo}
             onRedo={handleRedo}
           />
