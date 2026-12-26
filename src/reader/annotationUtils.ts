@@ -3,6 +3,14 @@ import type { NormalizedPoint, NormalizedRect } from '@/db/schema';
 
 export type ReaderTool = 'read' | 'note' | 'highlight' | 'markup' | 'pen' | 'eraser';
 export type MarkupSubtool = 'strike' | 'underline' | 'circle';
+export type HighlighterGroup = 'standard' | 'pastel' | 'vibrant';
+
+export interface HighlighterSwatch {
+  id: string;
+  label: string;
+  color: string;
+  group: HighlighterGroup;
+}
 
 export const FOUNTAIN_INKS = [
   { id: 'blueblack', label: 'Blue-Black Fountain', color: '#263B5E' },
@@ -12,12 +20,41 @@ export const FOUNTAIN_INKS = [
   { id: 'sepia', label: 'Warm Sepia', color: '#7A4E2D' },
 ] as const;
 
-export const HIGHLIGHTER_TINTS = [
-  { id: 'rose', label: 'Rose Highlight', color: '#F2B6C6' },
-  { id: 'amber', label: 'Amber Highlight', color: '#F2D27A' },
-  { id: 'sage', label: 'Sage Highlight', color: '#B8D8BA' },
-  { id: 'lavender', label: 'Lavender Highlight', color: '#D2BEE6' },
-] as const;
+export const HIGHLIGHTER_TINTS: readonly HighlighterSwatch[] = [
+  // Standard
+  { id: 'bright-yellow', label: 'Bright Yellow', color: '#FFED29', group: 'standard' },
+  { id: 'orange', label: 'Orange', color: '#FFAD2A', group: 'standard' },
+  { id: 'green', label: 'Green', color: '#1BFC06', group: 'standard' },
+  { id: 'blue', label: 'Blue', color: '#3CBEFC', group: 'standard' },
+  { id: 'pink', label: 'Pink', color: '#FB83B3', group: 'standard' },
+  // Pastel
+  { id: 'pastel-lavender', label: 'Pastel Lavender', color: '#D8B4FE', group: 'pastel' },
+  { id: 'pastel-mint', label: 'Pastel Mint', color: '#A7F3D0', group: 'pastel' },
+  { id: 'pastel-peach', label: 'Pastel Peach', color: '#FED7AA', group: 'pastel' },
+  { id: 'pastel-lemon', label: 'Pastel Lemon', color: '#FEF08A', group: 'pastel' },
+  { id: 'pastel-sky', label: 'Pastel Sky', color: '#BAE6FD', group: 'pastel' },
+  { id: 'pastel-rose', label: 'Pastel Rose', color: '#FBCFE8', group: 'pastel' },
+  // Vibrant
+  { id: 'electric-purple', label: 'Electric Purple', color: '#C084FC', group: 'vibrant' },
+  { id: 'bright-cyan', label: 'Bright Cyan / Aqua', color: '#22D3EE', group: 'vibrant' },
+  { id: 'coral-salmon', label: 'Coral / Salmon', color: '#FF7F7F', group: 'vibrant' },
+  { id: 'warm-gold', label: 'Warm Gold / Amber', color: '#FBBF24', group: 'vibrant' },
+  { id: 'cool-gray', label: 'Cool Gray', color: '#E5E7EB', group: 'vibrant' },
+];
+
+/**
+ * Returns optimal SVG fill opacity for realistic marker blending:
+ * - Under `mix-blend-mode: multiply` (light / sepia / original paper), dark text stays razor-sharp
+ *   and pure black while the marker color glows cleanly behind it.
+ * - Under `mix-blend-mode: screen` (inverted smart dark paper), a softer opacity keeps light ink legible.
+ */
+export function getHighlightOpacity(color: string, isInvertedDarkPaper: boolean): number {
+  if (isInvertedDarkPaper) return 0.36;
+  const match = HIGHLIGHTER_TINTS.find((s) => s.color.toLowerCase() === color.toLowerCase());
+  if (match?.group === 'pastel') return 0.85;
+  if (match?.group === 'vibrant') return 0.72;
+  return 0.68;
+}
 
 /** Deterministic pseudo-random float in [-1, 1] from a string seed. */
 function seededJitter(seed: string, offset = 0): number {
