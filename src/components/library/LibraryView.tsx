@@ -44,7 +44,7 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import { BookCover } from './BookCover';
 import { getBookProgressPercent } from './colorUtils';
 import { CoverGrid } from './CoverGrid';
-import { isShelfDecorId } from './ShelfDecor';
+import { isShelfDecorId, MAX_DECOR_PER_SHELF } from './ShelfDecor';
 import { ShelfCustomizeModal } from './ShelfCustomizeModal';
 import { StandingBookshelf } from './StandingBookshelf';
 
@@ -395,7 +395,7 @@ export function LibraryView({
   };
 
   const savePlacementsForShelf = (shelfKey: string, next: ShelfDecorPlacement[]) => {
-    const capped = next.slice(0, 3);
+    const capped = next.slice(0, MAX_DECOR_PER_SHELF);
     const decorIds = capped.map((p) => p.id);
     if (shelfKey === 'default' || shelfKey === 'general') {
       updateShelfStyle({ defaultDecor: decorIds, defaultDecorPlacements: capped });
@@ -424,7 +424,7 @@ export function LibraryView({
 
     const nextSource = sourcePlacements.filter((_, idx) => idx !== decorIndex);
     const destPlacements = getPlacementsForShelf(toShelfKey);
-    const nextDest = [...destPlacements, { id: moved.id, slot }].slice(-3);
+    const nextDest = [...destPlacements, { id: moved.id, slot }].slice(-MAX_DECOR_PER_SHELF);
     savePlacementsForShelf(fromShelfKey, nextSource);
     savePlacementsForShelf(toShelfKey, nextDest);
   };
