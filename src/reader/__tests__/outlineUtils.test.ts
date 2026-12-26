@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { PdfOutlineItem } from '../pdfEngine';
 import {
+  clampSidebarWidth,
+  CONTENTS_MAX_WIDTH,
+  CONTENTS_MIN_WIDTH,
   countOutlineItems,
   filterOutlineTree,
   findActiveOutlinePath,
   findChapterTitleForPage,
+  NOTES_DEFAULT_WIDTH,
   pathKey,
 } from '../outlineUtils';
 
@@ -56,5 +60,20 @@ describe('outlineUtils', () => {
 
   it('returns the full outline when query is blank', () => {
     expect(filterOutlineTree(SAMPLE_OUTLINE, '   ')).toBe(SAMPLE_OUTLINE);
+  });
+
+  it('clamps sidebar widths within min/max and protects the center book stage', () => {
+    // Below minimum floors up to minWidth
+    expect(
+      clampSidebarWidth(120, CONTENTS_MIN_WIDTH, CONTENTS_MAX_WIDTH, 1440, NOTES_DEFAULT_WIDTH),
+    ).toBe(CONTENTS_MIN_WIDTH);
+    // Above maximum caps at maxWidth on wide desktop
+    expect(
+      clampSidebarWidth(600, CONTENTS_MIN_WIDTH, CONTENTS_MAX_WIDTH, 1600, NOTES_DEFAULT_WIDTH),
+    ).toBe(CONTENTS_MAX_WIDTH);
+    // Narrower viewport caps dynamically so center stage keeps >= 420px
+    expect(
+      clampSidebarWidth(440, CONTENTS_MIN_WIDTH, CONTENTS_MAX_WIDTH, 1080, 340),
+    ).toBe(320);
   });
 });
