@@ -17,6 +17,7 @@ import {
   buildInkSvgPath,
   deterministicNoteTilt,
   FOUNTAIN_INKS,
+  getHighlightOpacity,
   normalizeDomRects,
   type MarkupSubtool,
   type ReaderTool,
@@ -32,6 +33,7 @@ interface PageAnnotationLayerProps {
   markupSubtool: MarkupSubtool;
   activeInkColor: string;
   activeHighlightColor: string;
+  isInvertedDarkPaper?: boolean;
   onAddAnnotation: (record: AnnotationRecord) => void;
   onUpdateAnnotation: (record: AnnotationRecord) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -56,6 +58,7 @@ export function PageAnnotationLayer({
   markupSubtool,
   activeInkColor,
   activeHighlightColor,
+  isInvertedDarkPaper = false,
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
@@ -410,14 +413,60 @@ export function PageAnnotationLayer({
       className={`absolute inset-0 z-15 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
       style={{ touchAction: activeTool === 'pen' ? 'none' : undefined }}
     >
-      {/* Normalized 0..1000 SVG Layer for Highlights & Hand-Drawn Markups */}
+      {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
+      <svg
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
+      >
+        {annotations.map((ann) => {
+          if (ann.payload.kind !== 'highlight') return null;
+          const isEraser = activeTool === 'eraser';
+          const opacity = getHighlightOpacity(ann.color, isInvertedDarkPaper);
+          return (
+            <g
+              key={ann.id}
+              className={isEraser ? 'pointer-events-auto cursor-pointer hover:opacity-55' : undefined}
+              onClick={
+                isEraser
+                  ? (e) => {
+                      e.stopPropagation();
+                      onDeleteAnnotation(ann.id);
+                    }
+                  : undefined
+              }
+            >
+              {ann.payload.rects.map((rect, idx) => {
+                const seed = `${ann.id}-${idx}`;
+                return (
+                  <path
+                    key={seed}
+                    d={buildHandHighlightPath(rect, seed)}
+                    fill={ann.color}
+                    fillOpacity={opacity}
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Normalized 0..1000 SVG Layer for Hand-Drawn Strikes, Underlines & Circles */}
       <svg
         viewBox="0 0 1000 1000"
         preserveAspectRatio="none"
         className="pointer-events-none absolute inset-0 h-full w-full"
       >
         {annotations.map((ann) => {
-          if (ann.payload.kind === 'note' || ann.payload.kind === 'ink') return null;
+          if (
+            ann.payload.kind === 'note' ||
+            ann.payload.kind === 'ink' ||
+            ann.payload.kind === 'highlight'
+          ) {
+            return null;
+          }
           const isEraser = activeTool === 'eraser';
           return (
             <g
@@ -434,16 +483,6 @@ export function PageAnnotationLayer({
             >
               {ann.payload.rects.map((rect, idx) => {
                 const seed = `${ann.id}-${idx}`;
-                if (ann.payload.kind === 'highlight') {
-                  return (
-                    <path
-                      key={seed}
-                      d={buildHandHighlightPath(rect, seed)}
-                      fill={ann.color}
-                      fillOpacity={0.38}
-                    />
-                  );
-                }
                 if (ann.payload.kind === 'strike') {
                   return (
                     <path
