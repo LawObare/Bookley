@@ -1,0 +1,260 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { db, type BookRecord } from './schema';
+import { getBinaryStorageDriver } from './storage';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+export const DEFAULT_SPINE_COLOR = '#881337';
+
+export class PdfPasswordRequiredError extends Error {
+  readonly incorrectPassword: boolean;
+  constructor(incorrectPassword = false) {
+    super(incorrectPassword ? 'Incorrect PDF password.' : 'This PDF requires a password.');
+    this.name = 'PdfPasswordRequiredError';
+    this.incorrectPassword = incorrectPassword;
+  }
+}
+
+export class InvalidPdfError extends Error {
+  constructor(message = 'This file could not be opened as a valid PDF.') {
+    super(message);
+    this.name = 'InvalidPdfError';
+  }
+}
+
+export type IngestPdfResult =
+  | { status: 'added'; book: BookRecord }
+  | { status: 'duplicate'; book: BookRecord };
+
+const JUNK_TITLE_PATTERNS = [
+  /^microsoft\s+word/i,
+  /^untitled/i,
+  /^document\s*\d*$/i,
+  /^presentation\s*\d*$/i,
+  /^powerpoint/i,
+  /^slide\s*\d*$/i,
+  /\.(docx?|pdf|pptx?|odt|rtf|txt)$/i,
+];
+
+const MINOR_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to']);
+
+/**
+ * Uses PDF metadata title if meaningful; otherwise prettifies the filename.
+ */
+export function cleanPdfTitle(metadataTitle: string | undefined | null, filename: string): string {
+  const trimmedMeta = (metadataTitle ?? '').trim().replace(/\s+/g, ' ');
+  const isJunkMeta =
+    trimmedMeta.length < 2 || JUNK_TITLE_PATTERNS.some((pattern) => pattern.test(trimmedMeta));
+
+  if (!isJunkMeta) {
+    return trimmedMeta;
+  }
+
+  let base = filename.replace(/\.pdf$/i, '').trim();
+  // Strip leading ISBN or long numeric archive prefixes like "9780134685991_"
+  base = base.replace(/^\d{10,13}[_\-\s]+/, '');
+  // Replace separators with spaces and collapse
+  base = base.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  if (!base) return 'Untitled Book';
+
+  return base
+    .split(' ')
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (index > 0 && MINOR_WORDS.has(lower)) {
+        return lower;
+      }
+      if (/^[A-Z0-9]{2,4}$/.test(word)) {
+        return word;
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  if (bytes.length < 5) return false;
+  // "%PDF-"
+  return (
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d
+  );
+}
+
+export async function computeSha256(bytes: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hashArray = Array.from(new Uint8Array(digest));
+  const hex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `sha256:${hex}`;
+}
+
+function toHex(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16)
+    .padStart(2, '0');
+}
+
+/**
+ * Samples a downscaled copy of Page 1 to pick a rich dominant color for auto-styled
+ * standing spines, ignoring near-white paper margins and near-black text ink.
+ */
+export function extractDominantColor(sourceCanvas: HTMLCanvasElement): string {
+  const sampleSize = 48;
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = sampleSize;
+  sampleCanvas.height = sampleSize;
+  const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return DEFAULT_SPINE_COLOR;
+
+  ctx.drawImage(sourceCanvas, 0, 0, sampleSize, sampleSize);
+  const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+
+  const buckets = new Map<string, { count: number; r: number; g: number; b: number }>();
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a < 200) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const lightness = (max + min) / 2;
+    const saturation = max - min;
+
+    // Skip plain paper background and dark body ink
+    if (lightness > 230 || lightness < 24) continue;
+    if (saturation < 14) continue;
+
+    const qr = r >> 5;
+    const qg = g >> 5;
+    const qb = b >> 5;
+    const key = `${qr}-${qg}-${qb}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.r += r;
+      existing.g += g;
+      existing.b += b;
+    } else {
+      buckets.set(key, { count: 1, r, g, b });
+    }
+  }
+
+  let best: { count: number; r: number; g: number; b: number } | null = null;
+  for (const bucket of buckets.values()) {
+    if (!best || bucket.count > best.count) {
+      best = bucket;
+    }
+  }
+
+  if (!best || best.count < 8) {
+    return DEFAULT_SPINE_COLOR;
+  }
+
+  return `#${toHex(best.r / best.count)}${toHex(best.g / best.count)}${toHex(best.b / best.count)}`;
+}
+
+async function renderCoverThumbnail(pdfDoc: pdfjsLib.PDFDocumentProxy): Promise<{
+  coverBlob?: Blob;
+  coverColor: string;
+}> {
+  try {
+    const page = await pdfDoc.getPage(1);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const targetWidth = 360;
+    const scale = Math.min(2, targetWidth / Math.max(1, baseViewport.width));
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const context = canvas.getContext('2d');
+    if (!context) return { coverColor: DEFAULT_SPINE_COLOR };
+
+    context.fillStyle = '#FFFFFF';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvas, canvasContext: context, viewport }).promise;
+    const coverColor = extractDominantColor(canvas);
+
+    const coverBlob = await new Promise<Blob | undefined>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob ?? undefined), 'image/webp', 0.82);
+    });
+
+    page.cleanup();
+    return { coverBlob, coverColor };
+  } catch {
+    return { coverColor: DEFAULT_SPINE_COLOR };
+  }
+}
+
+export async function ingestPdfFile(file: File, password?: string): Promise<IngestPdfResult> {
+  const bytes = await file.arrayBuffer();
+  if (!hasPdfHeader(new Uint8Array(bytes))) {
+    throw new InvalidPdfError('This file is not a valid PDF document.');
+  }
+
+  const fingerprint = await computeSha256(bytes);
+  const existing = await db.books.where('fingerprint').equals(fingerprint).first();
+  if (existing) {
+    return { status: 'duplicate', book: existing };
+  }
+
+  // Clone bytes because PDF.js may transfer the buffer to its worker
+  const pdfCopy = bytes.slice(0);
+  const loadingTask = pdfjsLib.getDocument({ data: pdfCopy, password });
+  let pdfDoc: pdfjsLib.PDFDocumentProxy;
+  try {
+    pdfDoc = await loadingTask.promise;
+  } catch (error) {
+    await loadingTask.destroy().catch(() => undefined);
+    const err = error as { name?: string; code?: number };
+    if (err?.name === 'PasswordException') {
+      // code 1 = NEED_PASSWORD, code 2 = INCORRECT_PASSWORD
+      throw new PdfPasswordRequiredError(err.code === 2);
+    }
+    throw new InvalidPdfError();
+  }
+
+  try {
+    const meta = await pdfDoc.getMetadata().catch(() => null);
+    const info = (meta?.info ?? {}) as { Title?: string; Author?: string };
+
+    const title = cleanPdfTitle(info.Title, file.name);
+    const rawAuthor = (info.Author ?? '').trim();
+    const author = /^unknown/i.test(rawAuthor) ? '' : rawAuthor;
+    const { coverBlob, coverColor } = await renderCoverThumbnail(pdfDoc);
+
+    const bookId = crypto.randomUUID();
+    const driver = await getBinaryStorageDriver();
+    await driver.savePdf(bookId, bytes);
+
+    const book: BookRecord = {
+      id: bookId,
+      fingerprint,
+      title,
+      author,
+      pageCount: pdfDoc.numPages,
+      coverBlob,
+      coverColor,
+      currentPage: 1,
+      shelf: 'unread',
+      storageKind: driver.kind,
+      fileSize: file.size,
+      addedAt: new Date().toISOString(),
+      lastReadAt: null,
+    };
+
+    await db.books.put(book);
+    return { status: 'added', book };
+  } finally {
+    await loadingTask.destroy();
+  }
+}
