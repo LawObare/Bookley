@@ -21,10 +21,15 @@ import {
   deterministicNoteTilt,
   FOUNTAIN_INKS,
   getHighlightOpacity,
+  getNoteFontFamily,
+  getNoteFontOption,
+  getPreferredNoteFont,
   getPreferredNoteSize,
   normalizeDomRects,
+  NOTE_FONTS,
   NOTE_SIZE_BASE_PX,
   NOTE_SIZES,
+  setPreferredNoteFont,
   setPreferredNoteSize,
   type MarkupSubtool,
   type PixelRect,
@@ -50,7 +55,7 @@ interface PageAnnotationLayerProps {
 }
 
 const EDITOR_WIDTH = 340;
-const EDITOR_HEIGHT_EST = 216;
+const EDITOR_HEIGHT_EST = 248;
 
 export function PageAnnotationLayer({
   bookId,
@@ -423,6 +428,7 @@ export function PageAnnotationLayer({
           x: Math.min(0.84, Math.max(0.02, pt.x)),
           y: Math.min(0.88, Math.max(0.02, pt.y)),
           size: getPreferredNoteSize(),
+          font: getPreferredNoteFont(),
           tiltDeg: deterministicNoteTilt(id),
           text: '',
         },
@@ -851,7 +857,8 @@ export function PageAnnotationLayer({
               className="font-note block select-none whitespace-pre-wrap break-words leading-[1.12]"
               style={{
                 color: ann.color,
-                fontSize: `${computeScaledNoteFontPx(payload.size, width)}px`,
+                fontFamily: getNoteFontFamily(payload.font),
+                fontSize: `${computeScaledNoteFontPx(payload.size, width, payload.font)}px`,
               }}
             >
               {payload.text || 'Note'}
@@ -1018,12 +1025,44 @@ export function PageAnnotationLayer({
                 className="font-note w-full resize-y bg-[var(--paper)] px-3.5 pt-3 pb-2 leading-snug placeholder:text-[var(--ink-muted)]/60 focus:outline-none"
                 style={{
                   color: selectedNote.color,
-                  fontSize: `${Math.max(12, NOTE_SIZE_BASE_PX[selectedPayload.size] ?? 19)}px`,
+                  fontFamily: getNoteFontFamily(selectedPayload.font),
+                  fontSize: `${Math.max(12, Math.round((NOTE_SIZE_BASE_PX[selectedPayload.size] ?? 19) * getNoteFontOption(selectedPayload.font).sizeScale))}px`,
                 }}
               />
 
-              {/* Clean 2-row Footer Tray (sizes + inks, delete + Save) */}
-              <div className="flex flex-col gap-2 border-t border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
+              {/* Clean Footer Tray (handwriting styles, sizes + inks, delete + Save) */}
+              <div className="flex flex-col gap-1.5 border-t border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
+                <div
+                  className="grid grid-cols-6 gap-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5"
+                  role="group"
+                  aria-label="Handwriting style"
+                >
+                  {NOTE_FONTS.map((fontOpt) => {
+                    const isActive = (selectedPayload.font ?? 'brush') === fontOpt.id;
+                    return (
+                      <button
+                        key={fontOpt.id}
+                        type="button"
+                        title={fontOpt.description}
+                        aria-label={fontOpt.description}
+                        aria-pressed={isActive}
+                        onClick={() => {
+                          setPreferredNoteFont(fontOpt.id);
+                          commitNotePatch(selectedNote, { font: fontOpt.id });
+                        }}
+                        style={{ fontFamily: fontOpt.fontFamily }}
+                        className={`rounded-[3px] px-1 py-1 text-center text-[12px] leading-none transition-colors ${
+                          isActive
+                            ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                            : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
+                        }`}
+                      >
+                        {fontOpt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="flex items-center justify-between gap-2">
                   <div
                     className="flex items-center gap-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5 text-[10.5px]"
