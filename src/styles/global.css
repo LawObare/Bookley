@@ -62,6 +62,8 @@
   transform-origin: 0 0;
   -webkit-text-size-adjust: none;
   text-size-adjust: none;
+  -webkit-user-select: text;
+  user-select: text;
   --min-font-size: 1;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
@@ -92,8 +94,32 @@
   display: contents;
 }
 
+.textLayer span[role="img"] {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
 .textLayer ::selection {
   background: rgba(190, 24, 93, 0.22);
+}
+
+.textLayer br::selection {
+  background: transparent;
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.textLayer.selecting .endOfContent {
+  top: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
