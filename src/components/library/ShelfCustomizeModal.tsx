@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, X } from '@phosphor-icons/react';
-import type { ShelfDecorId, ShelfLabelStyle, ShelfWoodFinish } from '@/db/schema';
+import type { ShelfDecorId, ShelfWoodFinish } from '@/db/schema';
 import type { ShelfStylePreferences } from '@/hooks/useShelfCustomization';
 import { SHELF_DECOR_CATALOG, SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
 
@@ -144,52 +144,23 @@ export function ShelfCustomizeModal({
             </div>
           </div>
 
-          {/* Label Style & Evening Glow */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <p className="mb-2 text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                Shelf Label Style
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: 'plaque', label: 'Brass Plaque' },
-                    { id: 'clean', label: 'Clean Heading' },
-                  ] as Array<{ id: ShelfLabelStyle; label: string }>
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeStyle({ labelStyle: opt.id })}
-                    className={`rounded-[7px] border px-3 py-2 text-[13px] font-medium transition-colors ${
-                      shelfStyle.labelStyle === opt.id
-                        ? 'border-[var(--primary)] bg-[var(--primary-tint)] text-[var(--primary)]'
-                        : 'border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-2 text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                Dark Mode Lamp Glow
-              </p>
-              <button
-                type="button"
-                onClick={() => onChangeStyle({ eveningGlow: !shelfStyle.eveningGlow })}
-                className={`flex w-full items-center justify-between rounded-[7px] border px-3 py-2 text-[13px] font-medium transition-colors ${
-                  shelfStyle.eveningGlow
-                    ? 'border-[var(--primary)] bg-[var(--primary-tint)] text-[var(--primary)]'
-                    : 'border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
-                }`}
-              >
-                <span>Evening Shelf Glow</span>
-                <span>{shelfStyle.eveningGlow ? 'On' : 'Off'}</span>
-              </button>
-            </div>
+          {/* Dark Mode Lamp Glow */}
+          <div>
+            <p className="mb-2 text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+              Dark Mode Lamp Glow
+            </p>
+            <button
+              type="button"
+              onClick={() => onChangeStyle({ eveningGlow: !shelfStyle.eveningGlow })}
+              className={`flex w-full items-center justify-between rounded-[7px] border px-3 py-2 text-[13px] font-medium transition-colors ${
+                shelfStyle.eveningGlow
+                  ? 'border-[var(--primary)] bg-[var(--primary-tint)] text-[var(--primary)]'
+                  : 'border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
+              }`}
+            >
+              <span>Evening Shelf Glow</span>
+              <span>{shelfStyle.eveningGlow ? 'On' : 'Off'}</span>
+            </button>
           </div>
 
           {/* Decor Picker */}
