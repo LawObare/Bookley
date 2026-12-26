@@ -32,8 +32,10 @@ import {
 } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
 import {
+  deterministicNoteTilt,
   ERASER_SIZES,
   FOUNTAIN_INKS,
+  getPreferredNoteFont,
   HIGHLIGHTER_TINTS,
   type EraserSize,
   type MarkupSubtool,
@@ -75,7 +77,20 @@ import {
   getVisiblePages,
   LruCache,
 } from './readerUtils';
+import {
+  SelectionContextMenu,
+  SelectionLookupPopover,
+  type SelectionRect,
+} from './SelectionLookupPopover';
+import { cleanLookupQuery } from './webLookup';
 import { WritingDock } from './WritingDock';
+
+interface PageSelectionPayload {
+  text: string;
+  anchorRect: SelectionRect;
+  pageNumber?: number;
+  noteAnchor?: { x: number; y: number };
+}
 
 interface ReaderViewProps {
   book: BookRecord;
@@ -174,6 +189,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(PREF_TURN_SOUND_KEY) === 'true';
   });
+  const [selectionMenu, setSelectionMenu] = useState<
+    (PageSelectionPayload & { clientX: number; clientY: number }) | null
+  >(null);
+  const [mobileSelection, setMobileSelection] = useState<PageSelectionPayload | null>(null);
+  const [lookupState, setLookupState] = useState<
+    (Omit<PageSelectionPayload, 'text'> & { query: string }) | null
+  >(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const bookHandleRef = useRef<GrabfoldBookHandle>(null);
@@ -470,6 +492,83 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       // Quietly ignore export failure
     }
   }, [book.id, book.title]);
+
+  const readPageSelection = useCallback((): PageSelectionPayload | null => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    const text = cleanLookupQuery(selection.toString());
+    if (!text) return null;
+
+    const range = selection.getRangeAt(0);
+    const node = range.commonAncestorContainer;
+    const el = node instanceof Element ? node : node.parentElement;
+    const pageEl = el?.closest('[data-page-number]') ?? null;
+    if (!pageEl || !stageRef.current?.contains(pageEl)) return null;
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width <= 0 && rect.height <= 0) return null;
+
+    const pageAttr = Number(pageEl.getAttribute('data-page-number'));
+    const pageNumber = Number.isFinite(pageAttr) && pageAttr >= 1 ? pageAttr : undefined;
+    const canvasEl = pageEl.querySelector('[data-page-canvas]');
+    let noteAnchor: { x: number; y: number } | undefined;
+    if (canvasEl) {
+      const cRect = canvasEl.getBoundingClientRect();
+      if (cRect.width > 0 && cRect.height > 0) {
+        noteAnchor = {
+          x: Math.max(0.02, Math.min(0.84, (rect.left - cRect.left) / cRect.width)),
+          y: Math.max(0.01, Math.min(0.92, (rect.top - cRect.top) / cRect.height - 0.022)),
+        };
+      }
+    }
+
+    return {
+      text,
+      anchorRect: {
+        top: rect.top,
+        left: rect.left,
+        bottom: rect.bottom,
+        right: rect.right,
+      },
+      pageNumber,
+      noteAnchor,
+    };
+  }, []);
+
+  // Dismiss lookup & context menus when switching away from Read mode or turning pages
+  useEffect(() => {
+    if (activeTool !== 'read') {
+      setSelectionMenu(null);
+      setMobileSelection(null);
+      setLookupState(null);
+    }
+  }, [activeTool]);
+
+  useEffect(() => {
+    setSelectionMenu(null);
+    setMobileSelection(null);
+    setLookupState(null);
+  }, [currentPage]);
+
+  // Mobile floating Look up pill on text selection in Read mode
+  useEffect(() => {
+    if (!isMobile || activeTool !== 'read') {
+      setMobileSelection(null);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onSelectionChange = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setMobileSelection(readPageSelection());
+      }, 240);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', onSelectionChange);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [isMobile, activeTool, readPageSelection]);
 
   // Annotation CRUD with undo/redo snapshots persisted in Dexie
   const pushUndoSnapshot = useCallback(() => {
@@ -1098,6 +1197,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         onClick={() => {
           if (showSettings) setShowSettings(false);
         }}
+        onContextMenu={(e) => {
+          if (activeTool !== 'read') return;
+          const payload = readPageSelection();
+          if (!payload) return;
+          e.preventDefault();
+          setShowSettings(false);
+          setSelectionMenu({ ...payload, clientX: e.clientX, clientY: e.clientY });
+        }}
       >
         {loadError ? (
           <EmptyState
@@ -1249,6 +1356,24 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
       {/* Writing Dock + Minimal Bottom Hairline Scrubber */}
       <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)]">
+        {isMobile && activeTool === 'read' && mobileSelection && !lookupState && (
+          <button
+            type="button"
+            onClick={() => {
+              setLookupState({
+                query: mobileSelection.text,
+                anchorRect: mobileSelection.anchorRect,
+                pageNumber: mobileSelection.pageNumber,
+                noteAnchor: mobileSelection.noteAnchor,
+              });
+              setMobileSelection(null);
+            }}
+            className="mb-0.5 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink)] shadow-[var(--shadow-soft)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
+          >
+            <MagnifyingGlass size={14} aria-hidden="true" />
+            <span className="max-w-[200px] truncate">Look up “{mobileSelection.text}”</span>
+          </button>
+        )}
         {pdfDoc && !loadError && !passwordNeeded && (
           <WritingDock
             activeTool={activeTool}
@@ -1313,6 +1438,70 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           />
         )}
       </div>
+
+      {selectionMenu && (
+        <SelectionContextMenu
+          text={selectionMenu.text}
+          clientX={selectionMenu.clientX}
+          clientY={selectionMenu.clientY}
+          onLookup={() => {
+            setLookupState({
+              query: selectionMenu.text,
+              anchorRect: selectionMenu.anchorRect,
+              pageNumber: selectionMenu.pageNumber,
+              noteAnchor: selectionMenu.noteAnchor,
+            });
+            setSelectionMenu(null);
+          }}
+          onFindInBook={() => {
+            setShowSettings(false);
+            setShowSearch(true);
+            setSearchQuery(selectionMenu.text);
+            setSelectionMenu(null);
+          }}
+          onCopy={() => {
+            void navigator.clipboard?.writeText(selectionMenu.text).catch(() => {
+              // Ignore clipboard errors silently
+            });
+            setSelectionMenu(null);
+          }}
+          onClose={() => setSelectionMenu(null)}
+        />
+      )}
+
+      {lookupState && (
+        <SelectionLookupPopover
+          query={lookupState.query}
+          anchorRect={lookupState.anchorRect}
+          canInsertNote={Boolean(lookupState.pageNumber && lookupState.noteAnchor)}
+          onInsertNote={(shortText) => {
+            if (!lookupState.pageNumber || !lookupState.noteAnchor) return;
+            const id = crypto.randomUUID();
+            const now = new Date().toISOString();
+            handleAddAnnotation({
+              id,
+              bookId: book.id,
+              pageNumber: lookupState.pageNumber,
+              kind: 'note',
+              color: activeInkColor,
+              payload: {
+                kind: 'note',
+                x: lookupState.noteAnchor.x,
+                y: lookupState.noteAnchor.y,
+                size: '2XS',
+                font: getPreferredNoteFont(),
+                tiltDeg: deterministicNoteTilt(id),
+                text: shortText,
+              },
+              createdAt: now,
+              updatedAt: now,
+            });
+            window.getSelection()?.removeAllRanges();
+            setLookupState(null);
+          }}
+          onClose={() => setLookupState(null)}
+        />
+      )}
     </div>
   );
 }
