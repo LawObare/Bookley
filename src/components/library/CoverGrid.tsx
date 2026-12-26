@@ -9,6 +9,7 @@ interface CoverGridProps {
   categories: ShelfCategoryRecord[];
   onOpenBook: (book: BookRecord) => void;
   onRenameBook: (book: BookRecord) => void;
+  onChangeCover: (book: BookRecord) => void;
   onSetShelf: (book: BookRecord, shelf: BookShelf) => void;
   onMoveToCategory: (book: BookRecord, categoryId: string | null) => void;
   onExportNotes: (book: BookRecord) => void;
@@ -20,6 +21,7 @@ export function CoverGrid({
   categories,
   onOpenBook,
   onRenameBook,
+  onChangeCover,
   onSetShelf,
   onMoveToCategory,
   onExportNotes,
@@ -71,6 +73,7 @@ export function CoverGrid({
                 book={book}
                 categories={categories}
                 onRename={onRenameBook}
+                onChangeCover={onChangeCover}
                 onSetShelf={onSetShelf}
                 onMoveToCategory={onMoveToCategory}
                 onExportNotes={onExportNotes}
