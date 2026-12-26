@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPdfTitle } from '../importPdf';
+import { cleanPdfTitle, HARDCOVER_PALETTE, pickHardcoverColor } from '../importPdf';
 import { buildBookNotesExport, mergeAnnotations } from '../backup';
 import type { AnnotationRecord, BookRecord, BookmarkRecord } from '../schema';
 
@@ -20,6 +20,16 @@ describe('cleanPdfTitle', () => {
     expect(cleanPdfTitle('Untitled', 'a_pattern_language_of_architecture.pdf')).toBe(
       'A Pattern Language of Architecture',
     );
+  });
+});
+
+describe('pickHardcoverColor', () => {
+  it('deterministically returns a valid clothbound hardcover color from the palette', () => {
+    const a1 = pickHardcoverColor('sha256:book-one');
+    const a2 = pickHardcoverColor('sha256:book-one');
+    expect(a1).toBe(a2);
+    expect(HARDCOVER_PALETTE).toContain(a1);
+    expect(a1).toMatch(/^#[0-9A-F]{6}$/i);
   });
 });
 
