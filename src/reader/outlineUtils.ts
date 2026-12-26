@@ -1,5 +1,33 @@
 import type { PdfOutlineItem } from './pdfEngine';
 
+export const CONTENTS_MIN_WIDTH = 220;
+export const CONTENTS_DEFAULT_WIDTH = 288;
+export const CONTENTS_MAX_WIDTH = 440;
+
+export const NOTES_MIN_WIDTH = 240;
+export const NOTES_DEFAULT_WIDTH = 300;
+export const NOTES_MAX_WIDTH = 460;
+
+export const MIN_BOOK_STAGE_WIDTH = 420;
+
+/**
+ * Clamps a docked reader sidebar width within its configured min/max bounds
+ * while always reserving at least `MIN_BOOK_STAGE_WIDTH` for the open book.
+ */
+export function clampSidebarWidth(
+  desiredWidth: number,
+  minWidth: number,
+  maxWidth: number,
+  viewportWidth: number,
+  otherSidebarWidth: number,
+): number {
+  const effectiveMax = Math.max(
+    minWidth,
+    Math.min(maxWidth, viewportWidth - otherSidebarWidth - MIN_BOOK_STAGE_WIDTH),
+  );
+  return Math.max(minWidth, Math.min(effectiveMax, Math.round(desiredWidth)));
+}
+
 export function pathKey(indices: number[]): string {
   return indices.join('.');
 }
