@@ -59,13 +59,31 @@ export function BookCover({ book, className = '' }: BookCoverProps) {
         />
       ) : (
         <div
-          className="flex h-full w-full flex-col justify-between rounded-[2px_5px_5px_2px] p-3.5"
-          style={{ backgroundColor: book.coverColor, color: inkColor }}
+          className="flex h-full w-full flex-col justify-between rounded-[2px_5px_5px_2px] p-3"
+          style={{
+            backgroundColor: book.coverColor,
+            color: inkColor,
+            backgroundImage:
+              'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, transparent 45%, rgba(0,0,0,0.14) 100%)',
+          }}
         >
-          <span className="font-display line-clamp-4 text-[14px] font-semibold leading-snug">
-            {book.title}
-          </span>
-          {book.author && <span className="line-clamp-1 text-[11px] opacity-80">{book.author}</span>}
+          <div className="flex h-full w-full flex-col justify-between rounded-[2px] border border-current/20 p-3">
+            <div className="flex flex-col gap-2">
+              <span className="h-[1px] w-7 bg-current opacity-55" />
+              <span className="font-display line-clamp-5 text-[14px] font-semibold leading-snug tracking-[-0.01em]">
+                {book.title}
+              </span>
+            </div>
+            {book.author ? (
+              <span className="line-clamp-1 text-[10px] font-medium uppercase tracking-[0.12em] opacity-80">
+                {book.author}
+              </span>
+            ) : (
+              <span className="text-[9.5px] uppercase tracking-[0.14em] opacity-55">
+                {book.pageCount} pp
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>
