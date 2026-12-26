@@ -6,6 +6,7 @@ import {
   buildHandUnderlinePath,
   buildInkSvgPath,
   deterministicNoteTilt,
+  FOUNTAIN_INKS,
   getHighlightOpacity,
   getSvgPathFromStroke,
   HIGHLIGHTER_TINTS,
@@ -85,5 +86,18 @@ describe('annotationUtils', () => {
     expect(HIGHLIGHTER_TINTS.filter((t) => t.group === 'vibrant')).toHaveLength(5);
     expect(getHighlightOpacity('#FEF08A', false)).toBeGreaterThan(getHighlightOpacity('#FFED29', false));
     expect(getHighlightOpacity('#FFED29', true)).toBeLessThan(0.5);
+  });
+
+  it('defines the 7 BIC ballpoint pen ink colors for markups, pen, and notes', () => {
+    const colors = FOUNTAIN_INKS.map((ink) => ink.color);
+    expect(colors).toEqual([
+      '#284283',
+      '#5980D4',
+      '#5703EF',
+      '#C8102E',
+      '#007A33',
+      '#1D1D1B',
+      '#0A0A0A',
+    ]);
   });
 });
