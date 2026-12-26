@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  formatPageRange,
+  getDarkPaperFilter,
+  getNextPage,
+  getPrefetchWindow,
+  getPrevPage,
+  getVisiblePages,
+  LruCache,
+} from '../readerUtils';
+
+describe('readerUtils', () => {
+  it('computes visible pages for single and spread layouts', () => {
+    expect(getVisiblePages(1, 10, 'single')).toEqual([1]);
+    expect(getVisiblePages(4, 10, 'single')).toEqual([4]);
+
+    // Cover page 1 is solo in spread mode
+    expect(getVisiblePages(1, 10, 'spread')).toEqual([1]);
+    expect(getVisiblePages(2, 10, 'spread')).toEqual([2, 3]);
+    expect(getVisiblePages(3, 10, 'spread')).toEqual([2, 3]);
+    expect(getVisiblePages(10, 10, 'spread')).toEqual([10]);
+  });
+
+  it('steps next and previous pages cleanly across spreads', () => {
+    expect(getNextPage(1, 10, 'spread')).toBe(2);
+    expect(getNextPage(2, 10, 'spread')).toBe(4);
+    expect(getNextPage(9, 10, 'spread')).toBe(10);
+    expect(getNextPage(10, 10, 'spread')).toBe(10);
+
+    expect(getPrevPage(10, 10, 'spread')).toBe(8);
+    expect(getPrevPage(4, 10, 'spread')).toBe(2);
+    expect(getPrevPage(2, 10, 'spread')).toBe(1);
+    expect(getPrevPage(1, 10, 'spread')).toBe(1);
+
+    expect(getNextPage(3, 5, 'single')).toBe(4);
+    expect(getPrevPage(3, 5, 'single')).toBe(2);
+  });
+
+  it('computes bounded prefetch windows excluding visible pages', () => {
+    expect(getPrefetchWindow([4, 5], 10, 2)).toEqual([2, 3, 6, 7]);
+    expect(getPrefetchWindow([1], 3, 2)).toEqual([2, 3]);
+  });
+
+  it('returns correct dark paper CSS filters', () => {
+    expect(getDarkPaperFilter(false, 'smart')).toBeUndefined();
+    expect(getDarkPaperFilter(true, 'original')).toBeUndefined();
+    expect(getDarkPaperFilter(true, 'sepia')).toContain('sepia(');
+    expect(getDarkPaperFilter(true, 'smart')).toContain('invert(');
+  });
+
+  it('formats single and spread folio ranges', () => {
+    expect(formatPageRange([1], 312)).toBe('1 / 312');
+    expect(formatPageRange([42, 43], 312)).toBe('42–43 / 312');
+  });
+
+  it('evicts least-recently-used entries in LruCache', () => {
+    const onEvict = vi.fn();
+    const cache = new LruCache<number, string>(2, onEvict);
+    cache.set(1, 'one');
+    cache.set(2, 'two');
+    // Touch key 1 so key 2 becomes LRU
+    expect(cache.get(1)).toBe('one');
+    cache.set(3, 'three');
+    expect(cache.size).toBe(2);
+    expect(cache.get(2)).toBeUndefined();
+    expect(cache.get(1)).toBe('one');
+    expect(cache.get(3)).toBe('three');
+    expect(onEvict).toHaveBeenCalledWith(2, 'two');
+  });
+});
