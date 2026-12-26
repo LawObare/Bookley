@@ -264,10 +264,14 @@ export function ReaderDrawer({
                         ) : (
                           <p className="font-display break-words text-[13.5px] leading-snug text-[var(--ink)]">
                             <span
-                              className="rounded-[3px] px-1 py-[1px]"
+                              className="rounded-[3px] px-1.5 py-[1px]"
                               style={{
                                 backgroundColor:
-                                  ann.payload.kind === 'highlight' ? `${ann.color}55` : undefined,
+                                  ann.payload.kind === 'highlight' ? ann.color : undefined,
+                                color:
+                                  ann.payload.kind === 'highlight' ? '#140F11' : undefined,
+                                fontWeight:
+                                  ann.payload.kind === 'highlight' ? 600 : undefined,
                                 textDecoration:
                                   ann.payload.kind === 'strike'
                                     ? 'line-through'
