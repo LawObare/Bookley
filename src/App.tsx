@@ -12,6 +12,7 @@ function BookleyApp() {
     categories,
     importFiles,
     renameBook,
+    updateBookCover,
     setBookShelf,
     setBookCategory,
     createCategory,
@@ -55,6 +56,7 @@ function BookleyApp() {
       onOpenBook={(book) => void handleOpenBook(book)}
       onImportFiles={importFiles}
       onRenameBook={renameBook}
+      onUpdateBookCover={updateBookCover}
       onSetShelf={setBookShelf}
       onMoveToCategory={setBookCategory}
       onCreateCategory={createCategory}
