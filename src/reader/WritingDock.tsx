@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
@@ -11,6 +12,7 @@ import {
 import {
   FOUNTAIN_INKS,
   HIGHLIGHTER_TINTS,
+  type HighlighterGroup,
   type MarkupSubtool,
   type ReaderTool,
 } from './annotationUtils';
@@ -39,6 +41,12 @@ const TOOL_ITEMS: Array<{ id: ReaderTool; label: string; icon: typeof HandPointi
   { id: 'eraser', label: 'Eraser', icon: Eraser },
 ];
 
+const HIGHLIGHTER_GROUPS: Array<{ id: HighlighterGroup; label: string }> = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'pastel', label: 'Pastel' },
+  { id: 'vibrant', label: 'Vibrant' },
+];
+
 export function WritingDock({
   activeTool,
   markupSubtool,
@@ -56,11 +64,27 @@ export function WritingDock({
   const showInkSwatches = activeTool === 'note' || activeTool === 'markup' || activeTool === 'pen';
   const showHighlightSwatches = activeTool === 'highlight';
 
+  const [highlightGroup, setHighlightGroup] = useState<HighlighterGroup>(() => {
+    const match = HIGHLIGHTER_TINTS.find(
+      (s) => s.color.toLowerCase() === activeHighlightColor.toLowerCase(),
+    );
+    return match?.group ?? 'standard';
+  });
+
+  useEffect(() => {
+    const match = HIGHLIGHTER_TINTS.find(
+      (s) => s.color.toLowerCase() === activeHighlightColor.toLowerCase(),
+    );
+    if (match) setHighlightGroup(match.group);
+  }, [activeHighlightColor]);
+
+  const groupSwatches = HIGHLIGHTER_TINTS.filter((s) => s.group === highlightGroup);
+
   return (
     <div className="pointer-events-auto flex flex-col items-center gap-1.5">
       {/* Contextual sub-bar (only visible for active writing tools) */}
       {(activeTool === 'markup' || showInkSwatches || showHighlightSwatches) && (
-        <div className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 shadow-[var(--shadow-soft)]">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 shadow-[var(--shadow-soft)]">
           {activeTool === 'markup' && (
             <div className="flex items-center gap-1 border-r border-[var(--border)] pr-2.5">
               {(
@@ -87,23 +111,51 @@ export function WritingDock({
           )}
 
           {showHighlightSwatches && (
-            <div className="flex items-center gap-2" role="group" aria-label="Highlighter tint">
-              {HIGHLIGHTER_TINTS.map((swatch) => {
-                const isActive = activeHighlightColor === swatch.color;
-                return (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div
+                className="flex items-center gap-1 border-r border-[var(--border)] pr-2.5"
+                role="tablist"
+                aria-label="Highlighter palette"
+              >
+                {HIGHLIGHTER_GROUPS.map((grp) => (
                   <button
-                    key={swatch.id}
+                    key={grp.id}
                     type="button"
-                    title={swatch.label}
-                    aria-label={swatch.label}
-                    onClick={() => onSelectHighlightColor(swatch.color)}
-                    className={`h-[22px] w-[22px] rounded-full border-2 transition-transform ${
-                      isActive ? 'scale-110 border-[var(--ink)]' : 'border-black/15 hover:scale-105'
+                    role="tab"
+                    aria-selected={highlightGroup === grp.id}
+                    onClick={() => setHighlightGroup(grp.id)}
+                    className={`rounded-[5px] px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                      highlightGroup === grp.id
+                        ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                        : 'text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]'
                     }`}
-                    style={{ backgroundColor: swatch.color }}
-                  />
-                );
-              })}
+                  >
+                    {grp.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2" role="group" aria-label="Highlighter color">
+                {groupSwatches.map((swatch) => {
+                  const isActive =
+                    activeHighlightColor.toLowerCase() === swatch.color.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.id}
+                      type="button"
+                      title={`${swatch.label} (${swatch.color})`}
+                      aria-label={swatch.label}
+                      onClick={() => onSelectHighlightColor(swatch.color)}
+                      className={`h-[22px] w-[22px] rounded-full border-2 transition-transform ${
+                        isActive
+                          ? 'scale-110 border-[var(--ink)] shadow-sm'
+                          : 'border-black/20 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.color }}
+                    />
+                  );
+                })}
+              </div>
             </div>
           )}
 
