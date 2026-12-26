@@ -160,14 +160,14 @@ export function WritingDock({
           )}
 
           {showInkSwatches && (
-            <div className="flex items-center gap-2" role="group" aria-label="Fountain ink color">
+            <div className="flex items-center gap-2" role="group" aria-label="Pen ink color">
               {FOUNTAIN_INKS.map((ink) => {
-                const isActive = activeInkColor === ink.color;
+                const isActive = activeInkColor.toLowerCase() === ink.color.toLowerCase();
                 return (
                   <button
                     key={ink.id}
                     type="button"
-                    title={ink.label}
+                    title={`${ink.label} (${ink.color})`}
                     aria-label={ink.label}
                     onClick={() => onSelectInkColor(ink.color)}
                     className={`h-[20px] w-[20px] rounded-full border-2 transition-transform ${
