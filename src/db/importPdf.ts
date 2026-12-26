@@ -7,6 +7,96 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export const DEFAULT_SPINE_COLOR = '#881337';
 
+/** Rich literary clothbound hardcover palette for coverless / text-only-page-1 PDFs. */
+export const HARDCOVER_PALETTE = [
+  '#881337',
+  '#4A2B2E',
+  '#231D30',
+  '#264238',
+  '#7C3A2D',
+  '#2B2729',
+  '#6E4B2A',
+  '#6D283E',
+  '#22324A',
+  '#5A4942',
+] as const;
+
+export function pickHardcoverColor(seed: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return HARDCOVER_PALETTE[(hash >>> 0) % HARDCOVER_PALETTE.length];
+}
+
+/**
+ * Detects plain white text/praise/title PDF pages so Bookley swaps them for a clean
+ * clothbound hardcover instead of showing a wall of tiny white text on the shelf.
+ */
+export function isLikelyTextOnlyPage(sourceCanvas: HTMLCanvasElement): boolean {
+  const sampleSize = 48;
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = sampleSize;
+  sampleCanvas.height = sampleSize;
+  const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+
+  ctx.drawImage(sourceCanvas, 0, 0, sampleSize, sampleSize);
+  const { data } = ctx.getImageData(0, 0, sampleSize, sampleSize);
+  let whiteCount = 0;
+  let colorfulCount = 0;
+  const total = sampleSize * sampleSize;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (min > 232) whiteCount += 1;
+    if (max - min > 24 && (max + min) / 2 < 238) colorfulCount += 1;
+  }
+
+  return whiteCount / total > 0.8 && colorfulCount / total < 0.04;
+}
+
+/** Resizes a user-uploaded cover image to a crisp WebP thumbnail and extracts its spine color. */
+export async function resizeImageToCoverBlob(
+  file: File,
+): Promise<{ blob: Blob; color: string }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read image file.'));
+      el.src = url;
+    });
+    const maxW = 420;
+    const scale = img.width > maxW ? maxW / img.width : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas unavailable.');
+    }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const color = extractDominantColor(canvas);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Failed to encode cover image.'))),
+        'image/webp',
+        0.86,
+      );
+    });
+    return { blob, color };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export class PdfPasswordRequiredError extends Error {
   readonly incorrectPassword: boolean;
   constructor(incorrectPassword = false) {
@@ -161,7 +251,10 @@ export function extractDominantColor(sourceCanvas: HTMLCanvasElement): string {
   return `#${toHex(best.r / best.count)}${toHex(best.g / best.count)}${toHex(best.b / best.count)}`;
 }
 
-async function renderCoverThumbnail(pdfDoc: pdfjsLib.PDFDocumentProxy): Promise<{
+async function renderCoverThumbnail(
+  pdfDoc: pdfjsLib.PDFDocumentProxy,
+  fingerprint: string,
+): Promise<{
   coverBlob?: Blob;
   coverColor: string;
 }> {
@@ -176,12 +269,18 @@ async function renderCoverThumbnail(pdfDoc: pdfjsLib.PDFDocumentProxy): Promise<
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
     const context = canvas.getContext('2d');
-    if (!context) return { coverColor: DEFAULT_SPINE_COLOR };
+    if (!context) return { coverColor: pickHardcoverColor(fingerprint) };
 
     context.fillStyle = '#FFFFFF';
     context.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({ canvas, canvasContext: context, viewport }).promise;
+
+    if (isLikelyTextOnlyPage(canvas)) {
+      page.cleanup();
+      return { coverBlob: undefined, coverColor: pickHardcoverColor(fingerprint) };
+    }
+
     const coverColor = extractDominantColor(canvas);
 
     const coverBlob = await new Promise<Blob | undefined>((resolve) => {
@@ -191,7 +290,7 @@ async function renderCoverThumbnail(pdfDoc: pdfjsLib.PDFDocumentProxy): Promise<
     page.cleanup();
     return { coverBlob, coverColor };
   } catch {
-    return { coverColor: DEFAULT_SPINE_COLOR };
+    return { coverColor: pickHardcoverColor(fingerprint) };
   }
 }
 
@@ -230,7 +329,7 @@ export async function ingestPdfFile(file: File, password?: string): Promise<Inge
     const title = cleanPdfTitle(info.Title, file.name);
     const rawAuthor = (info.Author ?? '').trim();
     const author = /^unknown/i.test(rawAuthor) ? '' : rawAuthor;
-    const { coverBlob, coverColor } = await renderCoverThumbnail(pdfDoc);
+    const { coverBlob, coverColor } = await renderCoverThumbnail(pdfDoc, fingerprint);
 
     const bookId = crypto.randomUUID();
     const driver = await getBinaryStorageDriver();
