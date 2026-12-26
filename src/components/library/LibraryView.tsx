@@ -25,7 +25,12 @@ import {
   importFullLibraryBackup,
   triggerJsonDownload,
 } from '@/db/backup';
-import { InvalidPdfError, PdfPasswordRequiredError } from '@/db/importPdf';
+import {
+  HARDCOVER_PALETTE,
+  InvalidPdfError,
+  PdfPasswordRequiredError,
+  resizeImageToCoverBlob,
+} from '@/db/importPdf';
 import type {
   BookRecord,
   BookShelf,
@@ -61,6 +66,11 @@ interface LibraryViewProps {
     password?: string,
   ) => Promise<Array<{ status: 'added' | 'duplicate'; book: BookRecord }>>;
   onRenameBook: (id: string, title: string, author: string) => Promise<void>;
+  onUpdateBookCover: (
+    id: string,
+    coverBlob: Blob | undefined,
+    coverColor?: string,
+  ) => Promise<void>;
   onSetShelf: (id: string, shelf: BookShelf) => Promise<void>;
   onMoveToCategory: (id: string, categoryId: string | null) => Promise<void>;
   onCreateCategory: (name: string) => Promise<ShelfCategoryRecord>;
@@ -83,6 +93,7 @@ export function LibraryView({
   onOpenBook,
   onImportFiles,
   onRenameBook,
+  onUpdateBookCover,
   onSetShelf,
   onMoveToCategory,
   onCreateCategory,
@@ -110,6 +121,7 @@ export function LibraryView({
   } | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
+  const [coverEditingBook, setCoverEditingBook] = useState<BookRecord | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
   const [showNewShelf, setShowNewShelf] = useState(false);
@@ -121,6 +133,7 @@ export function LibraryView({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
 
   const changeViewMode = (next: LibraryViewMode) => {
     setViewMode(next);
@@ -299,6 +312,27 @@ export function LibraryView({
     await onRenameBook(editingBook.id, editTitle, editAuthor);
     setEditingBook(null);
     showNotice('success', 'Book updated.');
+  };
+
+  const handleUploadCustomCover = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !coverEditingBook) return;
+    try {
+      const { blob, color } = await resizeImageToCoverBlob(file);
+      await onUpdateBookCover(coverEditingBook.id, blob, color);
+      setCoverEditingBook(null);
+      showNotice('success', 'Cover updated.');
+    } catch {
+      showNotice('error', 'Could not read that image file.');
+    }
+  };
+
+  const handlePickClothColor = async (color: string) => {
+    if (!coverEditingBook) return;
+    await onUpdateBookCover(coverEditingBook.id, undefined, color);
+    setCoverEditingBook(null);
+    showNotice('success', 'Switched to clothbound hardcover.');
   };
 
   const handleSetShelf = async (book: BookRecord, shelf: BookShelf) => {
@@ -705,6 +739,7 @@ export function LibraryView({
                 showGeneralWhenFiltered={showGeneralShelf}
                 onOpenBook={onOpenBook}
                 onRenameBook={openRename}
+                onChangeCover={setCoverEditingBook}
                 onSetShelf={handleSetShelf}
                 onMoveToCategory={handleMoveToCategory}
                 onReorderBook={handleReorderBook}
@@ -720,6 +755,7 @@ export function LibraryView({
                 categories={categories}
                 onOpenBook={onOpenBook}
                 onRenameBook={openRename}
+                onChangeCover={setCoverEditingBook}
                 onSetShelf={handleSetShelf}
                 onMoveToCategory={handleMoveToCategory}
                 onExportNotes={handleExportBookNotes}
@@ -809,6 +845,80 @@ export function LibraryView({
           onChangeDecor={handleChangeDecor}
           onClose={() => setCustomizingTarget({ open: false, category: null })}
         />
+      )}
+
+      {/* Hidden custom cover image input */}
+      <input
+        ref={coverInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={handleUploadCustomCover}
+      />
+
+      {/* Change Cover Modal */}
+      {coverEditingBook && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setCoverEditingBook(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Change cover"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[400px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              Change cover
+            </h2>
+            <p className="mt-1 truncate text-[13.5px] text-[var(--ink-muted)]">
+              {coverEditingBook.title}
+            </p>
+
+            <button
+              type="button"
+              onClick={() => coverInputRef.current?.click()}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-[7px] bg-[var(--primary)] px-4 py-2.5 text-[14px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)]"
+            >
+              <UploadSimple size={16} aria-hidden="true" />
+              <span>Upload cover image</span>
+            </button>
+
+            <div className="mt-5">
+              <p className="mb-2.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                Or use a clothbound hardcover
+              </p>
+              <div className="grid grid-cols-5 gap-2.5">
+                {HARDCOVER_PALETTE.map((hex) => {
+                  const isCurrent = !coverEditingBook.coverBlob && coverEditingBook.coverColor === hex;
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => void handlePickClothColor(hex)}
+                      aria-label={`Set hardcover color ${hex}`}
+                      className={`h-[44px] w-full rounded-[6px] border-2 transition-transform hover:scale-105 ${
+                        isCurrent ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/30' : 'border-black/15'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setCoverEditingBook(null)}
+                className="px-3 py-1.5 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Rename Modal */}
