@@ -1,3 +1,4 @@
+import { Export } from '@phosphor-icons/react';
 import type { DarkPaperMode, PageLayoutMode, PageTurnMode } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
 
@@ -13,6 +14,7 @@ interface ReaderSettingsPopoverProps {
   onChangePageLayout: (layout: PageLayoutMode) => void;
   onChangePageTurnMode: (mode: PageTurnMode) => void;
   onChangePageTurnSound: (enabled: boolean) => void;
+  onExportNotes: () => void;
 }
 
 export function ReaderSettingsPopover({
@@ -27,6 +29,7 @@ export function ReaderSettingsPopover({
   onChangePageLayout,
   onChangePageTurnMode,
   onChangePageTurnSound,
+  onExportNotes,
 }: ReaderSettingsPopoverProps) {
   const segClass = (active: boolean) =>
     `rounded-[5px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
@@ -127,7 +130,7 @@ export function ReaderSettingsPopover({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page-Turn Sound</span>
         <div className="grid grid-cols-2 gap-1.5">
           <button
@@ -145,6 +148,18 @@ export function ReaderSettingsPopover({
             Rustle
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-[var(--ink-muted)]">Notes Backup</span>
+        <button
+          type="button"
+          onClick={onExportNotes}
+          className="inline-flex items-center justify-center gap-1.5 rounded-[5px] border border-[var(--border)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+        >
+          <Export size={14} />
+          <span>Export .bookley.json</span>
+        </button>
       </div>
     </div>
   );
