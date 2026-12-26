@@ -3,12 +3,42 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { DarkPaperMode } from '@/db/schema';
 import { getDarkPaperFilter } from './readerUtils';
 
+/**
+ * Renders a PDF page onto an offscreen canvas at crisp resolution for WebGL curl textures.
+ */
+export async function renderPdfPageToCanvas(
+  doc: pdfjsLib.PDFDocumentProxy,
+  pageNumber: number,
+  targetWidth: number,
+  targetHeight: number,
+  filter?: string,
+): Promise<HTMLCanvasElement> {
+  const page = await doc.getPage(pageNumber);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const fitScale = Math.min(targetWidth / baseViewport.width, targetHeight / baseViewport.height);
+  const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+  const viewport = page.getViewport({ scale: Math.max(0.25, fitScale * outputScale) });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  if (filter) {
+    ctx.filter = filter;
+  }
+  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  return canvas;
+}
+
 interface PdfPageCanvasProps {
   doc: pdfjsLib.PDFDocumentProxy;
   pageNumber: number;
-  maxWidth: number;
-  maxHeight: number;
-  zoom: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  fillContainer?: boolean;
+  zoom?: number;
   isDark: boolean;
   darkPaperMode: DarkPaperMode;
   side?: 'left' | 'right' | 'single';
@@ -18,20 +48,51 @@ interface PdfPageCanvasProps {
 export function PdfPageCanvas({
   doc,
   pageNumber,
-  maxWidth,
-  maxHeight,
-  zoom,
+  maxWidth = 600,
+  maxHeight = 800,
+  fillContainer = false,
+  zoom = 1,
   isDark,
   darkPaperMode,
   side = 'single',
   isBookmarked = false,
 }: PdfPageCanvasProps) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number } | null>(
+    null,
+  );
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isRendering, setIsRendering] = useState(true);
 
   useEffect(() => {
+    if (!fillContainer) return;
+    const el = wrapperRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 10 && rect.height > 10) {
+        setContainerSize((prev) =>
+          prev &&
+          Math.abs(prev.width - rect.width) < 1 &&
+          Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: rect.width, height: rect.height },
+        );
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fillContainer]);
+
+  const targetW = fillContainer ? containerSize?.width ?? 0 : maxWidth;
+  const targetH = fillContainer ? containerSize?.height ?? 0 : maxHeight;
+
+  useEffect(() => {
+    if (targetW < 10 || targetH < 10) return;
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
     let textLayerInstance: pdfjsLib.TextLayer | null = null;
@@ -43,13 +104,16 @@ export function PdfPageCanvas({
         if (cancelled) return;
 
         const baseViewport = page.getViewport({ scale: 1 });
-        const fitScale = Math.min(maxWidth / baseViewport.width, maxHeight / baseViewport.height);
-        const cssScale = Math.max(0.25, fitScale * zoom);
+        const fitScale = Math.min(targetW / baseViewport.width, targetH / baseViewport.height);
+        const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
         const cssViewport = page.getViewport({ scale: cssScale });
         const outputScale = Math.min(window.devicePixelRatio || 1, 2.5);
         const hiDpiViewport = page.getViewport({ scale: cssScale * outputScale });
 
-        setDimensions({ width: Math.floor(cssViewport.width), height: Math.floor(cssViewport.height) });
+        setDimensions({
+          width: Math.floor(cssViewport.width),
+          height: Math.floor(cssViewport.height),
+        });
 
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -110,7 +174,7 @@ export function PdfPageCanvas({
         // Ignore cancellation race
       }
     };
-  }, [doc, pageNumber, maxWidth, maxHeight, zoom]);
+  }, [doc, pageNumber, targetW, targetH, fillContainer, zoom]);
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
 
@@ -138,25 +202,39 @@ export function PdfPageCanvas({
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[var(--paper)] ${radiusClass}`}
-      style={{
-        width: dimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
-        height: dimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
-      }}
+      ref={wrapperRef}
+      className={`relative overflow-hidden bg-[var(--paper)] ${
+        fillContainer ? 'flex h-full w-full items-center justify-center' : `shrink-0 ${radiusClass}`
+      }`}
+      style={
+        fillContainer
+          ? undefined
+          : {
+              width: dimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
+              height: dimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
+            }
+      }
       data-page-number={pageNumber}
     >
-      {/* Rendered PDF page (kept true-to-color for illustrations in 'original' Dark Paper Mode) */}
-      <canvas
-        ref={canvasRef}
-        className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : 'opacity-100'}`}
-        style={filter ? { filter } : undefined}
-      />
+      <div
+        className="relative"
+        style={
+          dimensions ? { width: dimensions.width, height: dimensions.height } : undefined
+        }
+      >
+        {/* Rendered PDF page (kept true-to-color for illustrations in 'original' Dark Paper Mode) */}
+        <canvas
+          ref={canvasRef}
+          className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : 'opacity-100'}`}
+          style={filter ? { filter } : undefined}
+        />
 
-      {/* Selectable transparent PDF text layer */}
-      <div ref={textLayerRef} className="textLayer" />
+        {/* Selectable transparent PDF text layer */}
+        <div ref={textLayerRef} className="textLayer" />
+      </div>
 
       {/* Physical spine gutter shading */}
-      {side !== 'single' && (
+      {!fillContainer && side !== 'single' && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10"
