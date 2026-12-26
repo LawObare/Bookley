@@ -7,6 +7,8 @@ import {
   buildHandStrikePath,
   buildHandUnderlinePath,
   buildInkSvgPath,
+  computeScaledInkWidth,
+  computeScaledNoteFontPx,
   deterministicNoteTilt,
   eraseInkPoints,
   FOUNTAIN_INKS,
@@ -174,5 +176,39 @@ describe('annotationUtils', () => {
     const miss = applyEraserSegment([untouched], 10, 10, 40, 40, 12, 500, 500);
     expect(miss.changed).toBe(false);
     expect(miss.next).toHaveLength(1);
+  });
+
+  it('scales note font size and ink stroke width proportionally with page width', () => {
+    expect(computeScaledNoteFontPx('M', 600)).toBe(19);
+    expect(computeScaledNoteFontPx('M', 1200)).toBe(38);
+    expect(computeScaledNoteFontPx('M', 300)).toBe(9.5);
+    expect(computeScaledInkWidth(3.6, 600)).toBe(3.6);
+    expect(computeScaledInkWidth(3.6, 1200)).toBe(7.2);
+    expect(computeScaledInkWidth(3.6, 300)).toBe(1.8);
+  });
+
+  it('respects non-square viewBox heights for isotropic hand-drawn shapes', () => {
+    const rect = { x: 0.2, y: 0.5, width: 0.2, height: 0.03 };
+    const squareHighlight = buildHandHighlightPath(rect, 's1', 1000);
+    const portraitHighlight = buildHandHighlightPath(rect, 's1', 1333.33);
+    expect(portraitHighlight).not.toBe(squareHighlight);
+    expect(portraitHighlight).toContain('66');
+
+    const portraitCircle = buildHandCirclePath(rect, 'c1', 1333.33);
+    expect(portraitCircle).toContain('C ');
+  });
+
+  it('clamps partially off-edge rects accurately and skips oversized container rects', () => {
+    const container = { left: 100, top: 200, width: 500, height: 800 };
+    const rects = normalizeDomRects(
+      [
+        { left: 80, top: 240, width: 100, height: 20 }, // starts 20px left of container
+        { left: 120, top: 220, width: 300, height: 600 }, // degenerate oversized wrapper
+      ],
+      container,
+    );
+    expect(rects).toHaveLength(1);
+    expect(rects[0].x).toBe(0);
+    expect(rects[0].width).toBeCloseTo(80 / 500, 3);
   });
 });
