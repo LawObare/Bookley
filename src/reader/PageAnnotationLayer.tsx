@@ -16,10 +16,13 @@ import {
   buildHandStrikePath,
   buildHandUnderlinePath,
   buildInkSvgPath,
+  computeScaledInkWidth,
+  computeScaledNoteFontPx,
   deterministicNoteTilt,
   FOUNTAIN_INKS,
   getHighlightOpacity,
   normalizeDomRects,
+  NOTE_SIZE_BASE_PX,
   type MarkupSubtool,
   type PixelRect,
   type ReaderTool,
@@ -42,12 +45,6 @@ interface PageAnnotationLayerProps {
   onDeleteAnnotation: (id: string) => void;
   onApplyPageAnnotations?: (pageNumber: number, nextAnnotations: AnnotationRecord[]) => void;
 }
-
-const NOTE_SIZE_PX: Record<'S' | 'M' | 'L', number> = {
-  S: 15,
-  M: 19,
-  L: 24,
-};
 
 const EDITOR_WIDTH = 332;
 const EDITOR_HEIGHT_EST = 188;
@@ -194,7 +191,7 @@ export function PageAnnotationLayer({
       window.removeEventListener('resize', updateCoords);
       window.removeEventListener('scroll', updateCoords, true);
     };
-  }, [selectedNote, dragPos]);
+  }, [selectedNote, dragPos, width, height]);
 
   // Listen for text selection completion on the underlying .textLayer in highlight/markup modes
   useEffect(() => {
@@ -207,7 +204,10 @@ export function PageAnnotationLayer({
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
       const range = selection.getRangeAt(0);
       const container = layer.parentElement;
-      if (!container || !container.contains(range.commonAncestorContainer)) return;
+      if (!container) return;
+      const inContainer =
+        container.contains(range.commonAncestorContainer) || range.intersectsNode(container);
+      if (!inContainer) return;
 
       const text = selection.toString().trim();
       if (!text) return;
@@ -235,8 +235,8 @@ export function PageAnnotationLayer({
       selection.removeAllRanges();
     };
 
-    document.addEventListener('pointerup', handleSelectionEnd);
-    return () => document.removeEventListener('pointerup', handleSelectionEnd);
+    window.addEventListener('pointerup', handleSelectionEnd);
+    return () => window.removeEventListener('pointerup', handleSelectionEnd);
   }, [
     activeTool,
     markupSubtool,
@@ -561,6 +561,7 @@ export function PageAnnotationLayer({
           : '';
 
   const renderedAnnotations = erasePreview ?? annotations;
+  const vbHeight = width > 0 && height > 0 ? Number(((1000 * height) / width).toFixed(2)) : 1000;
 
   const selectedPayload =
     selectedNote && selectedNote.payload.kind === 'note' ? selectedNote.payload : null;
@@ -581,8 +582,7 @@ export function PageAnnotationLayer({
     >
       {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
       <svg
-        viewBox="0 0 1000 1000"
-        preserveAspectRatio="none"
+        viewBox={`0 0 1000 ${vbHeight}`}
         className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
         style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
       >
@@ -596,7 +596,7 @@ export function PageAnnotationLayer({
                 return (
                   <path
                     key={seed}
-                    d={buildHandHighlightPath(rect, seed)}
+                    d={buildHandHighlightPath(rect, seed, vbHeight)}
                     fill={ann.color}
                     fillOpacity={opacity}
                   />
@@ -607,10 +607,9 @@ export function PageAnnotationLayer({
         })}
       </svg>
 
-      {/* Normalized 0..1000 SVG Layer for Hand-Drawn Strikes, Underlines & Circles */}
+      {/* Isotropic SVG Layer for Hand-Drawn Strikes, Underlines & Circles */}
       <svg
-        viewBox="0 0 1000 1000"
-        preserveAspectRatio="none"
+        viewBox={`0 0 1000 ${vbHeight}`}
         className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
       >
         {renderedAnnotations.map((ann) => {
@@ -629,7 +628,7 @@ export function PageAnnotationLayer({
                   return (
                     <path
                       key={seed}
-                      d={buildHandStrikePath(rect, seed)}
+                      d={buildHandStrikePath(rect, seed, vbHeight)}
                       fill="none"
                       stroke={ann.color}
                       strokeWidth={3.2}
@@ -641,7 +640,7 @@ export function PageAnnotationLayer({
                   return (
                     <path
                       key={seed}
-                      d={buildHandUnderlinePath(rect, seed)}
+                      d={buildHandUnderlinePath(rect, seed, vbHeight)}
                       fill="none"
                       stroke={ann.color}
                       strokeWidth={2.8}
@@ -652,7 +651,7 @@ export function PageAnnotationLayer({
                 return (
                   <path
                     key={seed}
-                    d={buildHandCirclePath(rect, seed)}
+                    d={buildHandCirclePath(rect, seed, vbHeight)}
                     fill="none"
                     stroke={ann.color}
                     strokeWidth={2.2}
@@ -675,11 +674,15 @@ export function PageAnnotationLayer({
         >
           {renderedAnnotations.map((ann) => {
             if (ann.payload.kind !== 'ink') return null;
-            const d = buildInkSvgPath(ann.payload.points, ann.payload.strokeWidth, width, height);
+            const scaledWidth = computeScaledInkWidth(ann.payload.strokeWidth, width);
+            const d = buildInkSvgPath(ann.payload.points, scaledWidth, width, height);
             return <path key={ann.id} d={d} fill={ann.color} />;
           })}
           {liveStroke && liveStroke.length > 0 && (
-            <path d={buildInkSvgPath(liveStroke, 3.6, width, height)} fill={activeInkColor} />
+            <path
+              d={buildInkSvgPath(liveStroke, computeScaledInkWidth(3.6, width), width, height)}
+              fill={activeInkColor}
+            />
           )}
         </svg>
       )}
@@ -702,13 +705,14 @@ export function PageAnnotationLayer({
             style={{
               left: `${displayX * 100}%`,
               top: `${displayY * 100}%`,
+              maxWidth: `${Math.max(16, (0.98 - displayX) * 100)}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
             }}
             className={`${
               isInteractiveNote
                 ? 'pointer-events-auto cursor-grab rounded-[4px] px-1 -mx-1 transition-colors hover:bg-[var(--paper)]/75 hover:ring-1 hover:ring-[var(--border-strong)] active:cursor-grabbing'
                 : 'pointer-events-none'
-            } absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''} ${
+            } absolute z-[3] ${isBeingEdited ? 'opacity-25' : ''} ${
               isDraggingThis ? 'opacity-90' : ''
             }`}
             onPointerDown={(e) => {
@@ -732,7 +736,7 @@ export function PageAnnotationLayer({
               className="font-note block select-none whitespace-pre-wrap break-words leading-tight"
               style={{
                 color: ann.color,
-                fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
+                fontSize: `${computeScaledNoteFontPx(payload.size, width)}px`,
               }}
             >
               {payload.text || 'Note'}
@@ -895,7 +899,7 @@ export function PageAnnotationLayer({
                 className="font-note w-full resize-y bg-[var(--paper)] px-3.5 pt-3 pb-2 leading-snug placeholder:text-[var(--ink-muted)]/60 focus:outline-none"
                 style={{
                   color: selectedNote.color,
-                  fontSize: `${NOTE_SIZE_PX[selectedPayload.size]}px`,
+                  fontSize: `${NOTE_SIZE_BASE_PX[selectedPayload.size]}px`,
                 }}
               />
 
