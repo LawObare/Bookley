@@ -1,13 +1,12 @@
-import { CircularProgress } from '@/components/common/CircularProgress';
 import type { BookRecord, BookShelf, ShelfCategoryRecord } from '@/db/schema';
 import { BookContextMenu } from './BookContextMenu';
 import { BookCover } from './BookCover';
-import { getBookProgressPercent } from './colorUtils';
 
 interface CoverGridProps {
   books: BookRecord[];
   categories: ShelfCategoryRecord[];
   onOpenBook: (book: BookRecord) => void;
+  onShowDetails: (book: BookRecord) => void;
   onRenameBook: (book: BookRecord) => void;
   onChangeCover: (book: BookRecord) => void;
   onSetShelf: (book: BookRecord, shelf: BookShelf) => void;
@@ -20,6 +19,7 @@ export function CoverGrid({
   books,
   categories,
   onOpenBook,
+  onShowDetails,
   onRenameBook,
   onChangeCover,
   onSetShelf,
@@ -29,60 +29,50 @@ export function CoverGrid({
 }: CoverGridProps) {
   const renderGrid = (items: BookRecord[]) => (
     <div className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {items.map((book) => {
-        const progress = getBookProgressPercent(book);
-        const showProgress =
-          book.shelf === 'reading' || book.shelf === 'finished' || book.currentPage > 1;
+      {items.map((book) => (
+        <article key={book.id} className="flex flex-col gap-2.5">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenBook(book)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onOpenBook(book);
+              }
+            }}
+            aria-label={`Open ${book.title}`}
+            className="relative cursor-pointer transition-transform duration-150 hover:-translate-y-1"
+          >
+            <BookCover book={book} />
+          </div>
 
-        return (
-          <article key={book.id} className="flex flex-col gap-2.5">
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => onOpenBook(book)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onOpenBook(book);
-                }
-              }}
-              aria-label={`Open ${book.title}`}
-              className="relative cursor-pointer transition-transform duration-150 hover:-translate-y-1"
-            >
-              <BookCover book={book} />
-              {showProgress && (
-                <div className="absolute right-2.5 bottom-2 rounded-full bg-[var(--paper)] p-[2px] shadow-[0_4px_12px_rgba(0,0,0,0.18)]">
-                  <CircularProgress percent={progress} size={40} strokeWidth={3.5} />
-                </div>
+          <div className="flex items-start justify-between gap-1">
+            <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onOpenBook(book)}>
+              <h3 className="font-display line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--ink)]">
+                {book.title}
+              </h3>
+              {book.author && (
+                <p className="mt-0.5 line-clamp-1 text-[12.5px] text-[var(--ink-muted)]">
+                  {book.author}
+                </p>
               )}
             </div>
 
-            <div className="flex items-start justify-between gap-1">
-              <div className="min-w-0 flex-1 cursor-pointer" onClick={() => onOpenBook(book)}>
-                <h3 className="font-display line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--ink)]">
-                  {book.title}
-                </h3>
-                {book.author && (
-                  <p className="mt-0.5 line-clamp-1 text-[12.5px] text-[var(--ink-muted)]">
-                    {book.author}
-                  </p>
-                )}
-              </div>
-
-              <BookContextMenu
-                book={book}
-                categories={categories}
-                onRename={onRenameBook}
-                onChangeCover={onChangeCover}
-                onSetShelf={onSetShelf}
-                onMoveToCategory={onMoveToCategory}
-                onExportNotes={onExportNotes}
-                onDelete={onDeleteBook}
-              />
-            </div>
-          </article>
-        );
-      })}
+            <BookContextMenu
+              book={book}
+              categories={categories}
+              onShowDetails={onShowDetails}
+              onRename={onRenameBook}
+              onChangeCover={onChangeCover}
+              onSetShelf={onSetShelf}
+              onMoveToCategory={onMoveToCategory}
+              onExportNotes={onExportNotes}
+              onDelete={onDeleteBook}
+            />
+          </div>
+        </article>
+      ))}
     </div>
   );
 
