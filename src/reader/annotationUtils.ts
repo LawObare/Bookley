@@ -1,5 +1,5 @@
 import { getStroke, type Vec2 } from 'perfect-freehand';
-import type { AnnotationRecord, NormalizedPoint, NormalizedRect, NoteSize } from '@/db/schema';
+import type { AnnotationRecord, NormalizedPoint, NormalizedRect, NoteFontId, NoteSize } from '@/db/schema';
 
 export type ReaderTool = 'read' | 'note' | 'highlight' | 'markup' | 'pen' | 'eraser';
 export type MarkupSubtool = 'strike' | 'underline' | 'circle';
@@ -162,10 +162,62 @@ export function setPreferredNoteSize(size: NoteSize): void {
   }
 }
 
+export interface NoteFontOption {
+  id: NoteFontId;
+  label: string;
+  description: string;
+  fontFamily: string;
+  sizeScale: number;
+}
+
+export const NOTE_FONTS: readonly NoteFontOption[] = [
+  { id: 'brush', label: 'Brush', description: 'Caveat Brush — expressive felt-tip', fontFamily: "'Caveat Brush', cursive", sizeScale: 1 },
+  { id: 'ballpoint', label: 'Pen', description: 'Kalam — quick slanted ballpoint', fontFamily: "'Kalam', cursive", sizeScale: 1 },
+  { id: 'neat', label: 'Neat', description: 'Patrick Hand — tidy upright print', fontFamily: "'Patrick Hand', cursive", sizeScale: 0.96 },
+  { id: 'margin', label: 'Margin', description: 'Mynerve — authentic margin commentary', fontFamily: "'Mynerve', cursive", sizeScale: 1 },
+  { id: 'cursive', label: 'Cursive', description: 'Marck Script — flowing everyday cursive', fontFamily: "'Marck Script', cursive", sizeScale: 1.1 },
+  { id: 'scrawl', label: 'Scrawl', description: 'Reenie Beanie — hurried notebook scrawl', fontFamily: "'Reenie Beanie', cursive", sizeScale: 1.24 },
+];
+
+const NOTE_FONT_STORAGE_KEY = 'bookley.noteFont';
+
+/** Returns the metadata option for a note handwriting style, defaulting to `'brush'`. */
+export function getNoteFontOption(font?: NoteFontId): NoteFontOption {
+  if (!font) return NOTE_FONTS[0];
+  return NOTE_FONTS.find((option) => option.id === font) ?? NOTE_FONTS[0];
+}
+
+/** Returns the CSS font-family stack for a note handwriting style. */
+export function getNoteFontFamily(font?: NoteFontId): string {
+  return getNoteFontOption(font).fontFamily;
+}
+
+/** Reads the user's last selected note handwriting style from localStorage, defaulting to `'brush'`. */
+export function getPreferredNoteFont(): NoteFontId {
+  try {
+    const saved = window.localStorage.getItem(NOTE_FONT_STORAGE_KEY);
+    if (saved && NOTE_FONTS.some((option) => option.id === saved)) {
+      return saved as NoteFontId;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'brush';
+}
+
+/** Saves the user's selected note handwriting style as the default for future notes. */
+export function setPreferredNoteFont(font: NoteFontId): void {
+  try {
+    window.localStorage.setItem(NOTE_FONT_STORAGE_KEY, font);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 /** Scales handwritten note font size proportionally to the rendered page width. */
-export function computeScaledNoteFontPx(size: NoteSize, pageWidth: number): number {
-  const base = NOTE_SIZE_BASE_PX[size] ?? NOTE_SIZE_BASE_PX.M;
-  if (pageWidth <= 0) return base;
+export function computeScaledNoteFontPx(size: NoteSize, pageWidth: number, font?: NoteFontId): number {
+  const base = (NOTE_SIZE_BASE_PX[size] ?? NOTE_SIZE_BASE_PX.M) * getNoteFontOption(font).sizeScale;
+  if (pageWidth <= 0) return Number(base.toFixed(2));
   return Math.max(5, Number((base * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
 }
 
