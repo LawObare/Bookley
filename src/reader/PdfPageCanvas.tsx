@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import type { DarkPaperMode } from '@/db/schema';
+import { getDarkPaperFilter } from './readerUtils';
+
+interface PdfPageCanvasProps {
+  doc: pdfjsLib.PDFDocumentProxy;
+  pageNumber: number;
+  maxWidth: number;
+  maxHeight: number;
+  zoom: number;
+  isDark: boolean;
+  darkPaperMode: DarkPaperMode;
+  side?: 'left' | 'right' | 'single';
+  isBookmarked?: boolean;
+}
+
+export function PdfPageCanvas({
+  doc,
+  pageNumber,
+  maxWidth,
+  maxHeight,
+  zoom,
+  isDark,
+  darkPaperMode,
+  side = 'single',
+  isBookmarked = false,
+}: PdfPageCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [isRendering, setIsRendering] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    let renderTask: pdfjsLib.RenderTask | null = null;
+    let textLayerInstance: pdfjsLib.TextLayer | null = null;
+
+    const renderPage = async () => {
+      setIsRendering(true);
+      try {
+        const page = await doc.getPage(pageNumber);
+        if (cancelled) return;
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        const fitScale = Math.min(maxWidth / baseViewport.width, maxHeight / baseViewport.height);
+        const cssScale = Math.max(0.25, fitScale * zoom);
+        const cssViewport = page.getViewport({ scale: cssScale });
+        const outputScale = Math.min(window.devicePixelRatio || 1, 2.5);
+        const hiDpiViewport = page.getViewport({ scale: cssScale * outputScale });
+
+        setDimensions({ width: Math.floor(cssViewport.width), height: Math.floor(cssViewport.height) });
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        canvas.width = Math.floor(hiDpiViewport.width);
+        canvas.height = Math.floor(hiDpiViewport.height);
+        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        renderTask = page.render({
+          canvas,
+          canvasContext: ctx,
+          viewport: hiDpiViewport,
+        });
+        await renderTask.promise;
+        if (cancelled) return;
+
+        // Mount selectable text layer over the crisp canvas
+        const container = textLayerRef.current;
+        if (container) {
+          container.innerHTML = '';
+          container.style.setProperty('--total-scale-factor', String(cssViewport.scale));
+          const textContent = await page.getTextContent();
+          if (cancelled) return;
+          textLayerInstance = new pdfjsLib.TextLayer({
+            textContentSource: textContent,
+            container,
+            viewport: cssViewport,
+          });
+          await textLayerInstance.render();
+        }
+
+        if (!cancelled) {
+          setIsRendering(false);
+        }
+      } catch (error) {
+        const name = (error as { name?: string })?.name;
+        if (name !== 'RenderingCancelledException' && !cancelled) {
+          setIsRendering(false);
+        }
+      }
+    };
+
+    void renderPage();
+
+    return () => {
+      cancelled = true;
+      try {
+        renderTask?.cancel();
+      } catch {
+        // Ignore cancellation race
+      }
+      try {
+        textLayerInstance?.cancel();
+      } catch {
+        // Ignore cancellation race
+      }
+    };
+  }, [doc, pageNumber, maxWidth, maxHeight, zoom]);
+
+  const filter = getDarkPaperFilter(isDark, darkPaperMode);
+
+  const gutterStyle: CSSProperties =
+    side === 'left'
+      ? {
+          backgroundImage: isDark
+            ? 'linear-gradient(90deg, transparent 84%, rgba(0,0,0,0.22) 95%, rgba(0,0,0,0.46) 100%)'
+            : 'linear-gradient(90deg, transparent 84%, rgba(35,26,29,0.03) 95%, rgba(35,26,29,0.11) 100%)',
+        }
+      : side === 'right'
+        ? {
+            backgroundImage: isDark
+              ? 'linear-gradient(90deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.16) 7%, transparent 18%)'
+              : 'linear-gradient(90deg, rgba(35,26,29,0.11) 0%, rgba(35,26,29,0.03) 7%, transparent 18%)',
+          }
+        : {};
+
+  const radiusClass =
+    side === 'left'
+      ? 'rounded-l-[3px]'
+      : side === 'right'
+        ? 'rounded-r-[3px]'
+        : 'rounded-[3px]';
+
+  return (
+    <div
+      className={`relative shrink-0 overflow-hidden bg-[var(--paper)] ${radiusClass}`}
+      style={{
+        width: dimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
+        height: dimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
+      }}
+      data-page-number={pageNumber}
+    >
+      {/* Rendered PDF page (kept true-to-color for illustrations in 'original' Dark Paper Mode) */}
+      <canvas
+        ref={canvasRef}
+        className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : 'opacity-100'}`}
+        style={filter ? { filter } : undefined}
+      />
+
+      {/* Selectable transparent PDF text layer */}
+      <div ref={textLayerRef} className="textLayer" />
+
+      {/* Physical spine gutter shading */}
+      {side !== 'single' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10"
+          style={gutterStyle}
+        />
+      )}
+
+      {/* Notched Berry-Plum bookmark ribbon */}
+      {isBookmarked && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 22 52"
+          className="pointer-events-none absolute top-0 right-6 z-20 h-[44px] w-[20px] drop-shadow-sm"
+        >
+          <path d="M0 0 H22 V52 L11 42 L0 52 Z" fill="var(--primary)" />
+        </svg>
+      )}
+    </div>
+  );
+}
