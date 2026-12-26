@@ -72,11 +72,13 @@ export interface NormalizedPoint {
   pressure?: number;
 }
 
+export type NoteSize = '2XS' | 'XS' | 'S' | 'M' | 'L' | 'XL';
+
 export interface NotePayload {
   kind: 'note';
   x: number;
   y: number;
-  size: 'S' | 'M' | 'L';
+  size: NoteSize;
   tiltDeg: number;
   text: string;
 }
