@@ -6,7 +6,9 @@ import {
   buildHandUnderlinePath,
   buildInkSvgPath,
   deterministicNoteTilt,
+  getHighlightOpacity,
   getSvgPathFromStroke,
+  HIGHLIGHTER_TINTS,
   mergeNearbyLineRects,
   normalizeDomRects,
 } from '../annotationUtils';
@@ -74,5 +76,14 @@ describe('annotationUtils', () => {
       { x: 0.1, y: 0.2, width: 0.2, height: 0.02 },
     ]);
     expect(merged).toHaveLength(2);
+  });
+
+  it('defines all 16 highlighter tints across standard, pastel, and vibrant groups', () => {
+    expect(HIGHLIGHTER_TINTS).toHaveLength(16);
+    expect(HIGHLIGHTER_TINTS.filter((t) => t.group === 'standard')).toHaveLength(5);
+    expect(HIGHLIGHTER_TINTS.filter((t) => t.group === 'pastel')).toHaveLength(6);
+    expect(HIGHLIGHTER_TINTS.filter((t) => t.group === 'vibrant')).toHaveLength(5);
+    expect(getHighlightOpacity('#FEF08A', false)).toBeGreaterThan(getHighlightOpacity('#FFED29', false));
+    expect(getHighlightOpacity('#FFED29', true)).toBeLessThan(0.5);
   });
 });
