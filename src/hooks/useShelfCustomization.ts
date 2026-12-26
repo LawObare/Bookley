@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isShelfDecorId } from '@/components/library/ShelfDecor';
+import { isShelfDecorId, MAX_DECOR_PER_SHELF } from '@/components/library/ShelfDecor';
 import type {
   ShelfDecorId,
   ShelfDecorPlacement,
@@ -32,12 +32,12 @@ function loadInitialStyle(): ShelfStylePreferences {
     if (!raw) return DEFAULT_STYLE;
     const parsed = JSON.parse(raw) as Partial<ShelfStylePreferences>;
     const defaultDecor = Array.isArray(parsed.defaultDecor)
-      ? parsed.defaultDecor.filter(isShelfDecorId).slice(0, 3)
+      ? parsed.defaultDecor.filter(isShelfDecorId).slice(0, MAX_DECOR_PER_SHELF)
       : DEFAULT_STYLE.defaultDecor;
     const defaultDecorPlacements = Array.isArray(parsed.defaultDecorPlacements)
       ? parsed.defaultDecorPlacements
           .filter((p) => p && isShelfDecorId(p.id))
-          .slice(0, 3)
+          .slice(0, MAX_DECOR_PER_SHELF)
       : defaultDecor.map((id) => ({ id, slot: 999 }));
     return {
       wood: parsed.wood ?? DEFAULT_STYLE.wood,
