@@ -13,11 +13,13 @@ export interface HighlighterSwatch {
 }
 
 export const FOUNTAIN_INKS = [
-  { id: 'blueblack', label: 'Blue-Black Fountain', color: '#263B5E' },
-  { id: 'berry', label: 'Berry Ink', color: '#A8244D' },
-  { id: 'forest', label: 'Forest Ink', color: '#2F5D46' },
-  { id: 'graphite', label: 'Graphite Pencil', color: '#4A4346' },
-  { id: 'sepia', label: 'Warm Sepia', color: '#7A4E2D' },
+  { id: 'classic-blue', label: 'Classic Ballpoint Blue', color: '#284283' },
+  { id: 'bic-blue', label: 'BIC Pen Blue', color: '#5980D4' },
+  { id: 'bic-violet-blue', label: 'BIC Violet-Blue', color: '#5703EF' },
+  { id: 'bic-red', label: 'BIC Red', color: '#C8102E' },
+  { id: 'bic-green', label: 'BIC Green', color: '#007A33' },
+  { id: 'charcoal-black', label: 'Charcoal Black', color: '#1D1D1B' },
+  { id: 'deep-black', label: 'Deep Ink Black', color: '#0A0A0A' },
 ] as const;
 
 export const HIGHLIGHTER_TINTS: readonly HighlighterSwatch[] = [
