@@ -272,6 +272,7 @@ export function PdfPageCanvas({
             markupSubtool={markupSubtool}
             activeInkColor={activeInkColor}
             activeHighlightColor={activeHighlightColor}
+            isInvertedDarkPaper={isDark && darkPaperMode === 'smart'}
             onAddAnnotation={onAddAnnotation}
             onUpdateAnnotation={onUpdateAnnotation}
             onDeleteAnnotation={onDeleteAnnotation}
