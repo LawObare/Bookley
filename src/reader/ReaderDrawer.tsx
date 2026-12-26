@@ -1,17 +1,53 @@
-import { useState } from 'react';
-import { BookmarkSimple, Export, Trash, X } from '@phosphor-icons/react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookmarkSimple,
+  CaretDown,
+  CaretRight,
+  Export,
+  MagnifyingGlass,
+  Trash,
+  X,
+} from '@phosphor-icons/react';
 import emptyNotesSvg from '@/assets/illustrations/empty-notes.svg';
 import type { AnnotationRecord, BookmarkRecord } from '@/db/schema';
+import {
+  countOutlineItems,
+  filterOutlineTree,
+  findActiveOutlinePath,
+  findChapterTitleForPage,
+  pathKey,
+} from './outlineUtils';
 import type { PdfOutlineItem } from './pdfEngine';
 
-export type ReaderDrawerTab = 'contents' | 'bookmarks' | 'notes';
+export type ReaderNotesTab = 'notes' | 'bookmarks';
+export type ReaderMobileSheetTab = 'contents' | 'notes' | 'bookmarks';
 
-interface ReaderDrawerProps {
+interface ContentsPanelProps {
+  outline: PdfOutlineItem[];
+  currentPage: number;
+  onJumpToPage: (pageNumber: number) => void;
+  onClose?: () => void;
+}
+
+interface NotesBookmarksPanelProps {
   outline: PdfOutlineItem[];
   bookmarks: BookmarkRecord[];
   annotations: AnnotationRecord[];
   currentPage: number;
-  initialTab?: ReaderDrawerTab;
+  initialTab?: ReaderNotesTab;
+  onJumpToPage: (pageNumber: number) => void;
+  onDeleteBookmark: (id: string) => void;
+  onDeleteAnnotation: (id: string) => void;
+  onExportNotes: () => void;
+  onClose?: () => void;
+}
+
+interface ReaderMobileSheetProps {
+  outline: PdfOutlineItem[];
+  bookmarks: BookmarkRecord[];
+  annotations: AnnotationRecord[];
+  currentPage: number;
+  initialTab: ReaderMobileSheetTab;
   onJumpToPage: (pageNumber: number) => void;
   onDeleteBookmark: (id: string) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -19,48 +55,100 @@ interface ReaderDrawerProps {
   onClose: () => void;
 }
 
-function OutlineList({
+function OutlineBranch({
   items,
+  trail = [],
   depth = 0,
-  currentPage,
+  expandedKeys,
+  forceExpand,
+  activeKey,
+  onToggleExpand,
   onJumpToPage,
 }: {
   items: PdfOutlineItem[];
+  trail?: number[];
   depth?: number;
-  currentPage: number;
+  expandedKeys: Set<string>;
+  forceExpand: boolean;
+  activeKey: string | null;
+  onToggleExpand: (key: string) => void;
   onJumpToPage: (pageNumber: number) => void;
 }) {
   return (
-    <ul className="flex flex-col">
+    <ul
+      className={`flex flex-col ${
+        depth > 0 ? 'ml-3.5 border-l border-[var(--border)] pl-1.5' : ''
+      }`}
+    >
       {items.map((item, idx) => {
-        const isCurrent = item.pageNumber !== null && item.pageNumber === currentPage;
+        const nextTrail = [...trail, idx];
+        const key = pathKey(nextTrail);
+        const hasChildren = item.items.length > 0;
+        const isExpanded = forceExpand || expandedKeys.has(key);
+        const isActive = activeKey === key;
+
         return (
-          <li key={`${item.title}-${idx}`}>
-            <button
-              type="button"
-              disabled={item.pageNumber === null}
-              onClick={() => {
-                if (item.pageNumber !== null) onJumpToPage(item.pageNumber);
-              }}
-              style={{ paddingLeft: `${18 + depth * 16}px` }}
-              className={`flex w-full items-baseline justify-between gap-3 border-b border-[var(--border)] py-2.5 pr-4 text-left text-[13.5px] transition-colors disabled:opacity-50 ${
-                isCurrent
-                  ? 'bg-[var(--primary-tint)] font-semibold text-[var(--primary)]'
-                  : 'text-[var(--ink)] hover:bg-[var(--desk)]'
+          <li key={`${key}-${item.title}`} className="my-[1px]">
+            <div
+              className={`group flex items-start gap-0.5 rounded-[6px] border-l-2 transition-colors ${
+                isActive
+                  ? 'border-[var(--primary)] bg-[var(--primary-tint)]'
+                  : 'border-transparent hover:bg-[var(--desk)]/85'
               }`}
             >
-              <span className="line-clamp-2">{item.title}</span>
-              {item.pageNumber !== null && (
-                <span className="shrink-0 text-[12px] tabular-nums text-[var(--ink-muted)]">
-                  {item.pageNumber}
-                </span>
+              {hasChildren ? (
+                <button
+                  type="button"
+                  aria-label={isExpanded ? `Collapse ${item.title}` : `Expand ${item.title}`}
+                  onClick={() => onToggleExpand(key)}
+                  className="mt-[6px] ml-0.5 inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-[4px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+                >
+                  {isExpanded ? <CaretDown size={12} weight="bold" /> : <CaretRight size={12} weight="bold" />}
+                </button>
+              ) : (
+                <span aria-hidden="true" className="w-[10px] shrink-0" />
               )}
-            </button>
-            {item.items.length > 0 && (
-              <OutlineList
+
+              <button
+                type="button"
+                disabled={item.pageNumber === null}
+                onClick={() => {
+                  if (item.pageNumber !== null) onJumpToPage(item.pageNumber);
+                }}
+                className={`flex min-w-0 flex-1 items-baseline justify-between gap-2.5 py-[6.5px] pr-2.5 text-left transition-colors disabled:opacity-50 ${
+                  hasChildren ? 'pl-0.5' : 'pl-1.5'
+                } ${
+                  isActive
+                    ? 'font-semibold text-[var(--primary)]'
+                    : depth === 0
+                      ? 'font-display text-[13.5px] font-semibold text-[var(--ink)]'
+                      : depth === 1
+                        ? 'text-[13px] font-medium text-[var(--ink-secondary)] group-hover:text-[var(--ink)]'
+                        : 'text-[12.5px] text-[var(--ink-muted)] group-hover:text-[var(--ink)]'
+                }`}
+              >
+                <span className="line-clamp-2 leading-snug">{item.title}</span>
+                {item.pageNumber !== null && (
+                  <span
+                    className={`shrink-0 text-[11.5px] tabular-nums ${
+                      isActive ? 'text-[var(--primary)]/85' : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {item.pageNumber}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {hasChildren && isExpanded && (
+              <OutlineBranch
                 items={item.items}
+                trail={nextTrail}
                 depth={depth + 1}
-                currentPage={currentPage}
+                expandedKeys={expandedKeys}
+                forceExpand={forceExpand}
+                activeKey={activeKey}
+                onToggleExpand={onToggleExpand}
                 onJumpToPage={onJumpToPage}
               />
             )}
@@ -71,25 +159,538 @@ function OutlineList({
   );
 }
 
-export function ReaderDrawer({
+function ContentsBody({
+  outline,
+  currentPage,
+  onJumpToPage,
+}: {
+  outline: PdfOutlineItem[];
+  currentPage: number;
+  onJumpToPage: (pageNumber: number) => void;
+}) {
+  const [filterQuery, setFilterQuery] = useState('');
+  const totalCount = useMemo(() => countOutlineItems(outline), [outline]);
+  const activePath = useMemo(
+    () => findActiveOutlinePath(outline, currentPage),
+    [outline, currentPage],
+  );
+  const filteredOutline = useMemo(
+    () => filterOutlineTree(outline, filterQuery),
+    [outline, filterQuery],
+  );
+  const isFiltering = filterQuery.trim().length > 0;
+
+  // Auto-expand top-level chapters initially so the TOC feels immediately browsable
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    outline.forEach((_, idx) => initial.add(pathKey([idx])));
+    activePath.ancestorKeys.forEach((k) => initial.add(k));
+    return initial;
+  });
+
+  // Reset top-level expansion when switching books / outlines
+  useEffect(() => {
+    const next = new Set<string>();
+    outline.forEach((_, idx) => next.add(pathKey([idx])));
+    activePath.ancestorKeys.forEach((k) => next.add(k));
+    setExpandedKeys(next);
+  }, [outline]);
+
+  // Keep ancestors of the active section expanded as the user reads forward
+  useEffect(() => {
+    if (activePath.ancestorKeys.length === 0) return;
+    setExpandedKeys((prev) => {
+      let changed = false;
+      for (const k of activePath.ancestorKeys) {
+        if (!prev.has(k)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const next = new Set(prev);
+      activePath.ancestorKeys.forEach((k) => next.add(k));
+      return next;
+    });
+  }, [activePath.activeKey]);
+
+  const handleToggleExpand = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  if (outline.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+        <p className="font-display text-[16px] font-semibold text-[var(--ink)]">
+          No table of contents
+        </p>
+        <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+          This PDF does not include embedded chapter bookmarks.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {totalCount > 6 && (
+        <div className="border-b border-[var(--border)] px-3 py-2.5">
+          <label className="flex items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-muted)] focus-within:border-[var(--primary)]">
+            <MagnifyingGlass size={14} aria-hidden="true" className="shrink-0" />
+            <input
+              type="text"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              placeholder="Filter chapters…"
+              aria-label="Filter chapters"
+              className="w-full min-w-0 bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            />
+            {isFiltering && (
+              <button
+                type="button"
+                onClick={() => setFilterQuery('')}
+                aria-label="Clear chapter filter"
+                className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+              >
+                <X size={11} weight="bold" />
+              </button>
+            )}
+          </label>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto px-2 py-2.5">
+        {filteredOutline.length === 0 ? (
+          <p className="px-3 py-8 text-center text-[13px] text-[var(--ink-muted)]">
+            No chapters match “{filterQuery.trim()}”.
+          </p>
+        ) : (
+          <OutlineBranch
+            items={filteredOutline}
+            expandedKeys={expandedKeys}
+            forceExpand={isFiltering}
+            activeKey={isFiltering ? null : activePath.activeKey}
+            onToggleExpand={handleToggleExpand}
+            onJumpToPage={onJumpToPage}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Docked Left Contents Sidebar for Desktop Reading. */
+export function ContentsPanel({
+  outline,
+  currentPage,
+  onJumpToPage,
+  onClose,
+}: ContentsPanelProps) {
+  return (
+    <aside
+      aria-label="Table of contents"
+      className="hidden h-full w-[268px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--paper)] md:flex lg:w-[288px] xl:w-[308px]"
+    >
+      <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+        <h2 className="font-display text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--ink)]">
+          Contents
+        </h2>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Hide contents panel"
+            className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+          >
+            <X size={15} />
+          </button>
+        )}
+      </div>
+      <ContentsBody
+        outline={outline}
+        currentPage={currentPage}
+        onJumpToPage={onJumpToPage}
+      />
+    </aside>
+  );
+}
+
+function NotesBody({
+  outline,
+  annotations,
+  currentPage,
+  onJumpToPage,
+  onDeleteAnnotation,
+}: {
+  outline: PdfOutlineItem[];
+  annotations: AnnotationRecord[];
+  currentPage: number;
+  onJumpToPage: (pageNumber: number) => void;
+  onDeleteAnnotation: (id: string) => void;
+}) {
+  const [scope, setScope] = useState<'all' | 'page'>('all');
+
+  const sortedAnnotations = useMemo(
+    () => [...annotations].sort((a, b) => a.pageNumber - b.pageNumber),
+    [annotations],
+  );
+  const visibleAnnotations = useMemo(
+    () =>
+      scope === 'page'
+        ? sortedAnnotations.filter((ann) => ann.pageNumber === currentPage)
+        : sortedAnnotations,
+    [sortedAnnotations, scope, currentPage],
+  );
+
+  if (sortedAnnotations.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+        <img
+          src={emptyNotesSvg}
+          alt="Quiet page with no notes"
+          className="mb-3 h-[112px] w-auto opacity-90"
+        />
+        <p className="font-display text-[16px] font-semibold text-[var(--ink)]">
+          No notes on this book
+        </p>
+        <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+          Your handwritten notes, highlights, and markups will gather here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 py-2">
+        <div
+          role="group"
+          aria-label="Filter notes"
+          className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-0.5 text-[11.5px]"
+        >
+          <button
+            type="button"
+            onClick={() => setScope('all')}
+            className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
+              scope === 'all'
+                ? 'bg-[var(--paper)] text-[var(--ink)] shadow-sm'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            All ({sortedAnnotations.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope('page')}
+            className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
+              scope === 'page'
+                ? 'bg-[var(--paper)] text-[var(--ink)] shadow-sm'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            Page {currentPage}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2.5 py-2">
+        {visibleAnnotations.length === 0 ? (
+          <p className="px-3 py-8 text-center text-[13px] text-[var(--ink-muted)]">
+            No notes on page {currentPage}.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {visibleAnnotations.map((ann) => {
+              const chapter = findChapterTitleForPage(outline, ann.pageNumber);
+              return (
+                <li
+                  key={ann.id}
+                  className="group relative flex items-start justify-between gap-2 rounded-[7px] px-2.5 py-2.5 transition-colors hover:bg-[var(--desk)]/75"
+                  style={{ borderLeft: `2.5px solid ${ann.color}` }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onJumpToPage(ann.pageNumber)}
+                    className="flex min-w-0 flex-1 flex-col gap-1 text-left"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--ink-muted)]">
+                        {ann.payload.kind === 'ink' ? 'Sketch' : ann.payload.kind}
+                        {chapter ? ` · ${chapter}` : ''}
+                      </span>
+                      <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+                        p. {ann.pageNumber}
+                      </span>
+                    </div>
+
+                    {ann.payload.kind === 'note' ? (
+                      <p
+                        className="font-note break-words text-[17.5px] leading-snug"
+                        style={{ color: ann.color }}
+                      >
+                        {ann.payload.text || 'Empty note'}
+                      </p>
+                    ) : ann.payload.kind === 'ink' ? (
+                      <p className="text-[12.5px] italic text-[var(--ink-secondary)]">
+                        Hand-drawn pen sketch
+                      </p>
+                    ) : (
+                      <p className="font-display break-words text-[13px] leading-snug text-[var(--ink)]">
+                        <span
+                          className="rounded-[3px] px-1 py-[1px]"
+                          style={{
+                            backgroundColor:
+                              ann.payload.kind === 'highlight' ? ann.color : undefined,
+                            color:
+                              ann.payload.kind === 'highlight' ? '#140F11' : undefined,
+                            fontWeight:
+                              ann.payload.kind === 'highlight' ? 600 : undefined,
+                            textDecoration:
+                              ann.payload.kind === 'strike'
+                                ? 'line-through'
+                                : ann.payload.kind === 'underline'
+                                  ? 'underline'
+                                  : undefined,
+                          }}
+                        >
+                          {ann.payload.text || 'Marked passage'}
+                        </span>
+                      </p>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAnnotation(ann.id)}
+                    aria-label={`Delete note on page ${ann.pageNumber}`}
+                    className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <Trash size={14} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BookmarksBody({
+  outline,
+  bookmarks,
+  onJumpToPage,
+  onDeleteBookmark,
+}: {
+  outline: PdfOutlineItem[];
+  bookmarks: BookmarkRecord[];
+  onJumpToPage: (pageNumber: number) => void;
+  onDeleteBookmark: (id: string) => void;
+}) {
+  const sortedBookmarks = useMemo(
+    () => [...bookmarks].sort((a, b) => a.pageNumber - b.pageNumber),
+    [bookmarks],
+  );
+
+  if (sortedBookmarks.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+        <img
+          src={emptyNotesSvg}
+          alt="No bookmarks yet"
+          className="mb-3 h-[112px] w-auto opacity-90"
+        />
+        <p className="font-display text-[16px] font-semibold text-[var(--ink)]">
+          No bookmarks yet
+        </p>
+        <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+          Tap the ribbon icon or press B to save a page.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto px-2.5 py-2">
+      <ul className="flex flex-col gap-1">
+        {sortedBookmarks.map((bm) => {
+          const chapter = findChapterTitleForPage(outline, bm.pageNumber);
+          return (
+            <li
+              key={bm.id}
+              className="group flex items-start justify-between gap-2 rounded-[7px] px-2.5 py-2.5 transition-colors hover:bg-[var(--desk)]/75"
+            >
+              <button
+                type="button"
+                onClick={() => onJumpToPage(bm.pageNumber)}
+                className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+              >
+                <BookmarkSimple
+                  size={15}
+                  weight="fill"
+                  className="mt-[3px] shrink-0 text-[var(--primary)]"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-display truncate text-[13.5px] font-medium text-[var(--ink)]">
+                      {bm.label || `Page ${bm.pageNumber}`}
+                    </span>
+                    <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+                      p. {bm.pageNumber}
+                    </span>
+                  </div>
+                  {chapter && (
+                    <p className="mt-0.5 truncate text-[12px] text-[var(--ink-muted)]">
+                      {chapter}
+                    </p>
+                  )}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteBookmark(bm.id)}
+                aria-label={`Remove bookmark on page ${bm.pageNumber}`}
+                className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <Trash size={14} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Docked Right Notes & Bookmarks Sidebar for Desktop Reading. */
+export function NotesBookmarksPanel({
   outline,
   bookmarks,
   annotations,
   currentPage,
-  initialTab = 'contents',
+  initialTab = 'notes',
   onJumpToPage,
   onDeleteBookmark,
   onDeleteAnnotation,
   onExportNotes,
   onClose,
-}: ReaderDrawerProps) {
-  const [activeTab, setActiveTab] = useState<ReaderDrawerTab>(initialTab);
-
-  const sortedBookmarks = [...bookmarks].sort((a, b) => a.pageNumber - b.pageNumber);
-  const sortedAnnotations = [...annotations].sort((a, b) => a.pageNumber - b.pageNumber);
+}: NotesBookmarksPanelProps) {
+  const [activeTab, setActiveTab] = useState<ReaderNotesTab>(initialTab);
 
   const tabClass = (active: boolean) =>
-    `border-b-2 pb-3 text-[13.5px] font-medium transition-colors ${
+    `flex h-[46px] items-center gap-1.5 border-b-2 text-[13.5px] font-medium transition-colors ${
+      active
+        ? 'border-[var(--primary)] text-[var(--ink)]'
+        : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
+    }`;
+
+  return (
+    <aside
+      aria-label="Notes and bookmarks"
+      className="hidden h-full w-[276px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--paper)] md:flex lg:w-[296px] xl:w-[316px]"
+    >
+      <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
+        <div role="tablist" aria-label="Notes and bookmarks tabs" className="flex items-center gap-4">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'notes'}
+            onClick={() => setActiveTab('notes')}
+            className={tabClass(activeTab === 'notes')}
+          >
+            <span>Notes</span>
+            <span className="text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+              {annotations.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bookmarks'}
+            onClick={() => setActiveTab('bookmarks')}
+            className={tabClass(activeTab === 'bookmarks')}
+          >
+            <span>Bookmarks</span>
+            <span className="text-[11.5px] tabular-nums text-[var(--ink-muted)]">
+              {bookmarks.length}
+            </span>
+          </button>
+        </div>
+
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Hide notes panel"
+            className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+          >
+            <X size={15} />
+          </button>
+        )}
+      </div>
+
+      {activeTab === 'notes' ? (
+        <NotesBody
+          outline={outline}
+          annotations={annotations}
+          currentPage={currentPage}
+          onJumpToPage={onJumpToPage}
+          onDeleteAnnotation={onDeleteAnnotation}
+        />
+      ) : (
+        <BookmarksBody
+          outline={outline}
+          bookmarks={bookmarks}
+          onJumpToPage={onJumpToPage}
+          onDeleteBookmark={onDeleteBookmark}
+        />
+      )}
+
+      <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-3.5 py-2.5">
+        <span className="text-[11.5px] text-[var(--ink-muted)]">
+          {annotations.length} {annotations.length === 1 ? 'note' : 'notes'} ·{' '}
+          {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
+        </span>
+        <button
+          type="button"
+          onClick={onExportNotes}
+          className="inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+        >
+          <Export size={13} />
+          <span>Export JSON</span>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/** Responsive Mobile Bottom Sheet combining Contents, Notes, and Bookmarks. */
+export function ReaderMobileSheet({
+  outline,
+  bookmarks,
+  annotations,
+  currentPage,
+  initialTab,
+  onJumpToPage,
+  onDeleteBookmark,
+  onDeleteAnnotation,
+  onExportNotes,
+  onClose,
+}: ReaderMobileSheetProps) {
+  const [activeTab, setActiveTab] = useState<ReaderMobileSheetTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const tabClass = (active: boolean) =>
+    `border-b-2 pb-2.5 text-[13.5px] font-medium transition-colors ${
       active
         ? 'border-[var(--primary)] text-[var(--ink)]'
         : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -97,25 +698,22 @@ export function ReaderDrawer({
 
   return (
     <>
-      {/* Subtle click-away backdrop (mobile bottom sheet & desktop) */}
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 z-30 bg-black/25 md:bg-transparent"
+        className="fixed inset-0 z-30 bg-black/25 md:hidden"
       />
 
       <aside
         role="dialog"
-        aria-label="Contents, bookmarks and notes"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-[62vh] flex-col rounded-t-[14px] border-t border-[var(--border)] bg-[var(--paper)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)] md:inset-x-auto md:top-0 md:right-0 md:bottom-0 md:h-full md:w-[360px] md:rounded-none md:border-t-0 md:border-l md:shadow-none"
+        aria-label="Contents, notes and bookmarks"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-[64vh] flex-col rounded-t-[14px] border-t border-[var(--border)] bg-[var(--paper)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)] md:hidden"
       >
-        {/* Mobile grab handle */}
-        <div className="flex justify-center pt-2 md:hidden">
+        <div className="flex justify-center pt-2">
           <span className="h-[4px] w-[38px] rounded-full bg-[var(--border-strong)]" />
         </div>
 
-        {/* Header Tabs */}
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 pt-3 md:pt-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 pt-2.5">
           <div role="tablist" aria-label="Book panel sections" className="flex items-center gap-5">
             <button
               type="button"
@@ -129,183 +727,59 @@ export function ReaderDrawer({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'bookmarks'}
-              onClick={() => setActiveTab('bookmarks')}
-              className={tabClass(activeTab === 'bookmarks')}
-            >
-              Bookmarks
-            </button>
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === 'notes'}
               onClick={() => setActiveTab('notes')}
               className={tabClass(activeTab === 'notes')}
             >
               Notes
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'bookmarks'}
+              onClick={() => setActiveTab('bookmarks')}
+              className={tabClass(activeTab === 'bookmarks')}
+            >
+              Bookmarks
+            </button>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="mb-2 inline-flex h-[34px] w-[34px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+            className="mb-1.5 inline-flex h-[32px] w-[32px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
           >
-            <X size={17} />
+            <X size={16} />
           </button>
         </div>
 
-        {/* Panel Body */}
-        <div className="flex-1 overflow-y-auto">
-          {activeTab === 'contents' && (
-            outline.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                <p className="font-display text-[17px] font-semibold text-[var(--ink)]">
-                  No table of contents
-                </p>
-                <p className="mt-1 text-[13.5px] text-[var(--ink-muted)]">
-                  This PDF does not include embedded chapter bookmarks.
-                </p>
-              </div>
-            ) : (
-              <OutlineList
-                items={outline}
-                currentPage={currentPage}
-                onJumpToPage={onJumpToPage}
-              />
-            )
-          )}
+        {activeTab === 'contents' ? (
+          <ContentsBody
+            outline={outline}
+            currentPage={currentPage}
+            onJumpToPage={onJumpToPage}
+          />
+        ) : activeTab === 'notes' ? (
+          <NotesBody
+            outline={outline}
+            annotations={annotations}
+            currentPage={currentPage}
+            onJumpToPage={onJumpToPage}
+            onDeleteAnnotation={onDeleteAnnotation}
+          />
+        ) : (
+          <BookmarksBody
+            outline={outline}
+            bookmarks={bookmarks}
+            onJumpToPage={onJumpToPage}
+            onDeleteBookmark={onDeleteBookmark}
+          />
+        )}
 
-          {activeTab === 'bookmarks' && (
-            sortedBookmarks.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                <img
-                  src={emptyNotesSvg}
-                  alt="No bookmarks yet"
-                  className="mb-3 h-[120px] w-auto opacity-90"
-                />
-                <p className="font-display text-[17px] font-semibold text-[var(--ink)]">
-                  No bookmarks yet
-                </p>
-                <p className="mt-1 text-[13.5px] text-[var(--ink-muted)]">
-                  Tap the ribbon icon or press B to save a page.
-                </p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-[var(--border)]">
-                {sortedBookmarks.map((bm) => (
-                  <li key={bm.id} className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-[var(--desk)]/60">
-                    <button
-                      type="button"
-                      onClick={() => onJumpToPage(bm.pageNumber)}
-                      className="grid min-w-0 flex-1 grid-cols-[44px_1fr] items-baseline gap-3 text-left"
-                    >
-                      <span className="text-right text-[12px] tabular-nums text-[var(--ink-muted)]">
-                        p. {bm.pageNumber}
-                      </span>
-                      <span className="flex items-center gap-1.5 truncate font-display text-[14px] text-[var(--ink)]">
-                        <BookmarkSimple size={14} weight="fill" className="shrink-0 text-[var(--primary)]" />
-                        <span className="truncate">{bm.label || `Page ${bm.pageNumber}`}</span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteBookmark(bm.id)}
-                      aria-label={`Remove bookmark on page ${bm.pageNumber}`}
-                      className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--error-bg)] hover:text-[var(--error)]"
-                    >
-                      <Trash size={15} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-
-          {activeTab === 'notes' && (
-            sortedAnnotations.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                <img
-                  src={emptyNotesSvg}
-                  alt="Quiet page with no notes"
-                  className="mb-3 h-[120px] w-auto opacity-90"
-                />
-                <p className="font-display text-[17px] font-semibold text-[var(--ink)]">
-                  No notes on this book
-                </p>
-                <p className="mt-1 text-[13.5px] text-[var(--ink-muted)]">
-                  Your handwritten notes, highlights, and markups will gather here.
-                </p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-[var(--border)]">
-                {sortedAnnotations.map((ann) => (
-                  <li key={ann.id} className="flex items-start justify-between gap-2 px-4 py-3.5 hover:bg-[var(--desk)]/60">
-                    <button
-                      type="button"
-                      onClick={() => onJumpToPage(ann.pageNumber)}
-                      className="grid min-w-0 flex-1 grid-cols-[44px_1fr] items-baseline gap-3 text-left"
-                    >
-                      <span className="text-right text-[12px] tabular-nums text-[var(--ink-muted)]">
-                        p. {ann.pageNumber}
-                      </span>
-                      <div className="min-w-0">
-                        {ann.payload.kind === 'note' ? (
-                          <p
-                            className="font-note break-words text-[18px] leading-snug"
-                            style={{ color: ann.color }}
-                          >
-                            {ann.payload.text || 'Empty note'}
-                          </p>
-                        ) : ann.payload.kind === 'ink' ? (
-                          <p className="text-[13px] italic text-[var(--ink-secondary)]">
-                            Hand-drawn pen sketch
-                          </p>
-                        ) : (
-                          <p className="font-display break-words text-[13.5px] leading-snug text-[var(--ink)]">
-                            <span
-                              className="rounded-[3px] px-1.5 py-[1px]"
-                              style={{
-                                backgroundColor:
-                                  ann.payload.kind === 'highlight' ? ann.color : undefined,
-                                color:
-                                  ann.payload.kind === 'highlight' ? '#140F11' : undefined,
-                                fontWeight:
-                                  ann.payload.kind === 'highlight' ? 600 : undefined,
-                                textDecoration:
-                                  ann.payload.kind === 'strike'
-                                    ? 'line-through'
-                                    : ann.payload.kind === 'underline'
-                                      ? 'underline'
-                                      : undefined,
-                              }}
-                            >
-                              {ann.payload.text || 'Marked passage'}
-                            </span>
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteAnnotation(ann.id)}
-                      aria-label={`Delete note on page ${ann.pageNumber}`}
-                      className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-muted)] hover:bg-[var(--error-bg)] hover:text-[var(--error)]"
-                    >
-                      <Trash size={15} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-        </div>
-
-        {/* Quiet Export Footer */}
-        <div className="flex items-center justify-between border-t border-[var(--border)] px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-4 py-2.5">
           <span className="text-[12px] text-[var(--ink-muted)]">
-            {sortedAnnotations.length} {sortedAnnotations.length === 1 ? 'note' : 'notes'} ·{' '}
-            {sortedBookmarks.length} {sortedBookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
+            {annotations.length} {annotations.length === 1 ? 'note' : 'notes'} ·{' '}
+            {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
           </span>
           <button
             type="button"
