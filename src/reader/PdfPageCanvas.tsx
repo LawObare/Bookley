@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
-import type { DarkPaperMode } from '@/db/schema';
+import type { AnnotationRecord, DarkPaperMode } from '@/db/schema';
+import type { MarkupSubtool, ReaderTool } from './annotationUtils';
+import { PageAnnotationLayer } from './PageAnnotationLayer';
 import { getDarkPaperFilter } from './readerUtils';
 
 /**
@@ -34,6 +36,7 @@ export async function renderPdfPageToCanvas(
 
 interface PdfPageCanvasProps {
   doc: pdfjsLib.PDFDocumentProxy;
+  bookId: string;
   pageNumber: number;
   maxWidth?: number;
   maxHeight?: number;
@@ -43,10 +46,19 @@ interface PdfPageCanvasProps {
   darkPaperMode: DarkPaperMode;
   side?: 'left' | 'right' | 'single';
   isBookmarked?: boolean;
+  annotations?: AnnotationRecord[];
+  activeTool?: ReaderTool;
+  markupSubtool?: MarkupSubtool;
+  activeInkColor?: string;
+  activeHighlightColor?: string;
+  onAddAnnotation?: (record: AnnotationRecord) => void;
+  onUpdateAnnotation?: (record: AnnotationRecord) => void;
+  onDeleteAnnotation?: (id: string) => void;
 }
 
 export function PdfPageCanvas({
   doc,
+  bookId,
   pageNumber,
   maxWidth = 600,
   maxHeight = 800,
@@ -56,6 +68,14 @@ export function PdfPageCanvas({
   darkPaperMode,
   side = 'single',
   isBookmarked = false,
+  annotations = [],
+  activeTool = 'read',
+  markupSubtool = 'strike',
+  activeInkColor = '#263B5E',
+  activeHighlightColor = '#F2B6C6',
+  onAddAnnotation,
+  onUpdateAnnotation,
+  onDeleteAnnotation,
 }: PdfPageCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -230,7 +250,33 @@ export function PdfPageCanvas({
         />
 
         {/* Selectable transparent PDF text layer */}
-        <div ref={textLayerRef} className="textLayer" />
+        <div
+          ref={textLayerRef}
+          className="textLayer"
+          style={
+            activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser'
+              ? { pointerEvents: 'none' }
+              : undefined
+          }
+        />
+
+        {/* Real-book hand-drawn annotations & Caveat Brush interlinear notes */}
+        {dimensions && onAddAnnotation && onUpdateAnnotation && onDeleteAnnotation && (
+          <PageAnnotationLayer
+            bookId={bookId}
+            pageNumber={pageNumber}
+            width={dimensions.width}
+            height={dimensions.height}
+            annotations={annotations}
+            activeTool={activeTool}
+            markupSubtool={markupSubtool}
+            activeInkColor={activeInkColor}
+            activeHighlightColor={activeHighlightColor}
+            onAddAnnotation={onAddAnnotation}
+            onUpdateAnnotation={onUpdateAnnotation}
+            onDeleteAnnotation={onDeleteAnnotation}
+          />
+        )}
       </div>
 
       {/* Physical spine gutter shading */}
