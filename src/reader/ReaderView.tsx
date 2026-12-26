@@ -45,6 +45,15 @@ import {
   pageRefToPdfPage,
   pdfPageToGrabfoldPosition,
 } from './grabfoldAdapter';
+import {
+  clampSidebarWidth,
+  CONTENTS_DEFAULT_WIDTH,
+  CONTENTS_MAX_WIDTH,
+  CONTENTS_MIN_WIDTH,
+  NOTES_DEFAULT_WIDTH,
+  NOTES_MAX_WIDTH,
+  NOTES_MIN_WIDTH,
+} from './outlineUtils';
 import { extractOutline, openPdfDocument, type PdfOutlineItem } from './pdfEngine';
 import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
 import { extractBookPageTexts, findTextMatchesInPages } from './pdfSearch';
@@ -81,6 +90,8 @@ const PREF_TURN_MODE_KEY = 'bookley-reader-turn-mode';
 const PREF_TURN_SOUND_KEY = 'bookley-reader-turn-sound';
 const PREF_CONTENTS_OPEN_KEY = 'bookley-reader-contents-open';
 const PREF_NOTES_OPEN_KEY = 'bookley-reader-notes-open';
+const PREF_CONTENTS_WIDTH_KEY = 'bookley-reader-contents-width';
+const PREF_NOTES_WIDTH_KEY = 'bookley-reader-notes-width';
 
 export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps) {
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
@@ -116,6 +127,19 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440,
+  );
+  const [contentsWidth, setContentsWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return CONTENTS_DEFAULT_WIDTH;
+    const raw = Number(window.localStorage.getItem(PREF_CONTENTS_WIDTH_KEY));
+    return Number.isFinite(raw) && raw > 0 ? raw : CONTENTS_DEFAULT_WIDTH;
+  });
+  const [notesWidth, setNotesWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return NOTES_DEFAULT_WIDTH;
+    const raw = Number(window.localStorage.getItem(PREF_NOTES_WIDTH_KEY));
+    return Number.isFinite(raw) && raw > 0 ? raw : NOTES_DEFAULT_WIDTH;
+  });
   const [pageLayout, setPageLayout] = useState<PageLayoutMode>(() => {
     const stored =
       typeof window !== 'undefined' ? window.localStorage.getItem(PREF_LAYOUT_KEY) : null;
@@ -232,9 +256,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [pageTurnSound]);
 
-  // Track responsive viewport breakpoint (< 768px forces single-page)
+  // Track responsive viewport breakpoint (< 768px forces single-page) and width
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < 768);
+    const onResize = () => {
+      setIsMobile(window.innerWidth < 768);
+      setViewportWidth(window.innerWidth);
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -750,6 +777,61 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     ],
   );
 
+  const effectiveContentsWidth = clampSidebarWidth(
+    contentsWidth,
+    CONTENTS_MIN_WIDTH,
+    CONTENTS_MAX_WIDTH,
+    viewportWidth,
+    !isMobile && showNotes ? Math.min(notesWidth, NOTES_DEFAULT_WIDTH) : 0,
+  );
+  const effectiveNotesWidth = clampSidebarWidth(
+    notesWidth,
+    NOTES_MIN_WIDTH,
+    NOTES_MAX_WIDTH,
+    viewportWidth,
+    !isMobile && showContents ? effectiveContentsWidth : 0,
+  );
+
+  const handleResizeContents = useCallback(
+    (nextWidth: number) => {
+      const clamped = clampSidebarWidth(
+        nextWidth,
+        CONTENTS_MIN_WIDTH,
+        CONTENTS_MAX_WIDTH,
+        viewportWidth,
+        !isMobile && showNotes ? effectiveNotesWidth : 0,
+      );
+      setContentsWidth(clamped);
+      window.localStorage.setItem(PREF_CONTENTS_WIDTH_KEY, String(clamped));
+    },
+    [viewportWidth, isMobile, showNotes, effectiveNotesWidth],
+  );
+
+  const handleResizeNotes = useCallback(
+    (nextWidth: number) => {
+      const clamped = clampSidebarWidth(
+        nextWidth,
+        NOTES_MIN_WIDTH,
+        NOTES_MAX_WIDTH,
+        viewportWidth,
+        !isMobile && showContents ? effectiveContentsWidth : 0,
+      );
+      setNotesWidth(clamped);
+      window.localStorage.setItem(PREF_NOTES_WIDTH_KEY, String(clamped));
+    },
+    [viewportWidth, isMobile, showContents, effectiveContentsWidth],
+  );
+
+  const handleResetContentsWidth = useCallback(() => {
+    setContentsWidth(CONTENTS_DEFAULT_WIDTH);
+    window.localStorage.setItem(PREF_CONTENTS_WIDTH_KEY, String(CONTENTS_DEFAULT_WIDTH));
+  }, []);
+
+  const handleResetNotesWidth = useCallback(() => {
+    setNotesWidth(NOTES_DEFAULT_WIDTH);
+    window.localStorage.setItem(PREF_NOTES_WIDTH_KEY, String(NOTES_DEFAULT_WIDTH));
+  }, []);
+
   const isSpreadRendered = visiblePages.length === 2;
   const zoomedMaxWidth = Math.max(
     180,
@@ -948,6 +1030,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <ContentsPanel
             outline={outline}
             currentPage={visiblePages[0]}
+            width={effectiveContentsWidth}
+            minWidth={CONTENTS_MIN_WIDTH}
+            maxWidth={CONTENTS_MAX_WIDTH}
+            onResize={handleResizeContents}
+            onResetWidth={handleResetContentsWidth}
             onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
             onClose={handleToggleContents}
           />
@@ -1205,6 +1292,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             bookmarks={bookmarks}
             annotations={annotations}
             currentPage={visiblePages[0]}
+            width={effectiveNotesWidth}
+            minWidth={NOTES_MIN_WIDTH}
+            maxWidth={NOTES_MAX_WIDTH}
+            onResize={handleResizeNotes}
+            onResetWidth={handleResetNotesWidth}
             onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
             onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
             onDeleteAnnotation={(id) => void db.annotations.delete(id)}
