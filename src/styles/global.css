@@ -65,6 +65,8 @@
   -webkit-user-select: text;
   user-select: text;
   --min-font-size: 1;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
   --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
   --min-font-size-inv: calc(1 / var(--min-font-size));
 }
