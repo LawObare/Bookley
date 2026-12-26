@@ -259,6 +259,7 @@ export function PdfPageCanvas({
     >
       <div
         className="relative"
+        data-page-canvas={pageNumber}
         style={
           dimensions
             ? { width: dimensions.width, height: dimensions.height, isolation: 'isolate' }
