@@ -49,11 +49,11 @@ export const HIGHLIGHTER_TINTS: readonly HighlighterSwatch[] = [
  * - Under `mix-blend-mode: screen` (inverted smart dark paper), a softer opacity keeps light ink legible.
  */
 export function getHighlightOpacity(color: string, isInvertedDarkPaper: boolean): number {
-  if (isInvertedDarkPaper) return 0.36;
+  if (isInvertedDarkPaper) return 0.42;
   const match = HIGHLIGHTER_TINTS.find((s) => s.color.toLowerCase() === color.toLowerCase());
-  if (match?.group === 'pastel') return 0.85;
-  if (match?.group === 'vibrant') return 0.72;
-  return 0.68;
+  if (match?.group === 'pastel') return 0.92;
+  if (match?.group === 'vibrant') return 0.82;
+  return 0.80;
 }
 
 /** Deterministic pseudo-random float in [-1, 1] from a string seed. */
