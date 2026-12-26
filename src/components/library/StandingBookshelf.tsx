@@ -10,7 +10,7 @@ import type {
 } from '@/db/schema';
 import type { ShelfStylePreferences } from '@/hooks/useShelfCustomization';
 import { BookContextMenu } from './BookContextMenu';
-import { SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
+import { isShelfDecorId, SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
 import { computeSpineDimensions, getContrastTextColor } from './colorUtils';
 
 interface StandingBookshelfProps {
@@ -73,12 +73,14 @@ function resolveDecorPlacements(
   placements?: ShelfDecorPlacement[],
 ): ShelfDecorPlacement[] {
   if (placements && placements.length === decor.length) {
-    return placements;
+    return placements.filter((p) => isShelfDecorId(p.id));
   }
-  return decor.map((id, idx) => ({
-    id,
-    slot: placements?.[idx]?.slot ?? 999,
-  }));
+  return decor
+    .filter(isShelfDecorId)
+    .map((id, idx) => ({
+      id,
+      slot: placements?.[idx]?.slot ?? 999,
+    }));
 }
 
 function sortShelfBooks(list: BookRecord[]): BookRecord[] {
