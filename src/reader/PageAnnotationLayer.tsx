@@ -45,7 +45,7 @@ const NOTE_SIZE_PX: Record<'S' | 'M' | 'L', number> = {
   L: 24,
 };
 
-const EDITOR_WIDTH = 296;
+const EDITOR_WIDTH = 332;
 const EDITOR_HEIGHT_EST = 188;
 
 export function PageAnnotationLayer({
@@ -691,11 +691,11 @@ export function PageAnnotationLayer({
                       <button
                         key={ink.id}
                         type="button"
-                        title={ink.label}
+                        title={`${ink.label} (${ink.color})`}
                         aria-label={ink.label}
                         onClick={() => commitNotePatch(selectedNote, {}, ink.color)}
                         className={`h-[14px] w-[14px] rounded-full border transition-transform ${
-                          selectedNote.color === ink.color
+                          selectedNote.color.toLowerCase() === ink.color.toLowerCase()
                             ? 'scale-110 border-[var(--ink)]'
                             : 'border-black/20 hover:scale-105'
                         }`}
