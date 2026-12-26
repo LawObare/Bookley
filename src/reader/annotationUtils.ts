@@ -118,12 +118,37 @@ export function buildInkSvgPath(
   return getSvgPathFromStroke(outline);
 }
 
-/** Organic hand-painted marker rectangle in 0..1000 SVG viewBox coordinates. */
-export function buildHandHighlightPath(rect: NormalizedRect, seed: string): string {
+export const REFERENCE_PAGE_WIDTH = 600;
+
+export const NOTE_SIZE_BASE_PX: Record<'S' | 'M' | 'L', number> = {
+  S: 15,
+  M: 19,
+  L: 24,
+};
+
+/** Scales handwritten note font size proportionally to the rendered page width. */
+export function computeScaledNoteFontPx(size: 'S' | 'M' | 'L', pageWidth: number): number {
+  const base = NOTE_SIZE_BASE_PX[size];
+  if (pageWidth <= 0) return base;
+  return Math.max(8, Number((base * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
+}
+
+/** Scales freehand pen stroke width proportionally to the rendered page width. */
+export function computeScaledInkWidth(baseStrokeWidth: number, pageWidth: number): number {
+  if (pageWidth <= 0) return baseStrokeWidth;
+  return Math.max(1.2, Number((baseStrokeWidth * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
+}
+
+/** Organic hand-painted marker rectangle in isotropic 0..1000 x 0..vbHeight SVG coordinates. */
+export function buildHandHighlightPath(
+  rect: NormalizedRect,
+  seed: string,
+  vbHeight = 1000,
+): string {
   const x = rect.x * 1000;
-  const y = rect.y * 1000;
+  const y = rect.y * vbHeight;
   const w = rect.width * 1000;
-  const h = rect.height * 1000;
+  const h = rect.height * vbHeight;
   const padX = 2.5;
   const padY = 1;
   const j1 = seededJitter(seed, 1) * 1.8;
@@ -137,11 +162,15 @@ export function buildHandHighlightPath(rect: NormalizedRect, seed: string): stri
     Q ${(x + w * 0.5).toFixed(1)} ${(y + h + padY + j2).toFixed(1)}, ${(x - padX - j4).toFixed(1)} ${(y + h + padY - j1).toFixed(1)} Z`;
 }
 
-/** Hand-drawn wavy strikethrough in 0..1000 SVG viewBox coordinates. */
-export function buildHandStrikePath(rect: NormalizedRect, seed: string): string {
+/** Hand-drawn wavy strikethrough in isotropic 0..1000 x 0..vbHeight SVG coordinates. */
+export function buildHandStrikePath(
+  rect: NormalizedRect,
+  seed: string,
+  vbHeight = 1000,
+): string {
   const x1 = rect.x * 1000 - 2;
   const x2 = (rect.x + rect.width) * 1000 + 2;
-  const midY = (rect.y + rect.height * 0.52) * 1000;
+  const midY = (rect.y + rect.height * 0.52) * vbHeight;
   const w = Math.max(8, x2 - x1);
   const j1 = seededJitter(seed, 11) * 2.4;
   const j2 = seededJitter(seed, 12) * 2.4;
@@ -149,23 +178,31 @@ export function buildHandStrikePath(rect: NormalizedRect, seed: string): string 
   return `M ${x1.toFixed(1)} ${(midY + j1).toFixed(1)} C ${(x1 + w * 0.33).toFixed(1)} ${(midY - 2.6 + j2).toFixed(1)}, ${(x1 + w * 0.66).toFixed(1)} ${(midY + 2.6 + j3).toFixed(1)}, ${x2.toFixed(1)} ${(midY - j1 * 0.5).toFixed(1)}`;
 }
 
-/** Hand-drawn wavy underline in 0..1000 SVG viewBox coordinates. */
-export function buildHandUnderlinePath(rect: NormalizedRect, seed: string): string {
+/** Hand-drawn wavy underline in isotropic 0..1000 x 0..vbHeight SVG coordinates. */
+export function buildHandUnderlinePath(
+  rect: NormalizedRect,
+  seed: string,
+  vbHeight = 1000,
+): string {
   const x1 = rect.x * 1000 - 1;
   const x2 = (rect.x + rect.width) * 1000 + 1;
-  const baseY = (rect.y + rect.height) * 1000 + 2.2;
+  const baseY = (rect.y + rect.height) * vbHeight + 2.2;
   const w = Math.max(8, x2 - x1);
   const j1 = seededJitter(seed, 21) * 1.8;
   const j2 = seededJitter(seed, 22) * 1.8;
   return `M ${x1.toFixed(1)} ${(baseY + j1 * 0.5).toFixed(1)} Q ${(x1 + w * 0.25).toFixed(1)} ${(baseY + 2 + j2).toFixed(1)}, ${(x1 + w * 0.5).toFixed(1)} ${(baseY - j1 * 0.6).toFixed(1)} T ${x2.toFixed(1)} ${(baseY + j2 * 0.4).toFixed(1)}`;
 }
 
-/** Hand-drawn open-loop oval around text in 0..1000 SVG viewBox coordinates. */
-export function buildHandCirclePath(rect: NormalizedRect, seed: string): string {
+/** Hand-drawn open-loop oval around text in isotropic 0..1000 x 0..vbHeight SVG coordinates. */
+export function buildHandCirclePath(
+  rect: NormalizedRect,
+  seed: string,
+  vbHeight = 1000,
+): string {
   const cx = (rect.x + rect.width / 2) * 1000;
-  const cy = (rect.y + rect.height / 2) * 1000;
+  const cy = (rect.y + rect.height / 2) * vbHeight;
   const rx = rect.width * 500 + 3.5;
-  const ry = rect.height * 500 + 1.8;
+  const ry = rect.height * (vbHeight / 2) + 2.2;
   const j1 = seededJitter(seed, 31) * 1.3;
   const j2 = seededJitter(seed, 32) * 1.3;
   return `M ${(cx - rx * 0.72).toFixed(1)} ${(cy - ry * 0.68 + j1).toFixed(1)}
@@ -187,12 +224,16 @@ export function normalizeDomRects(
   for (let i = 0; i < clientRects.length; i += 1) {
     const r = clientRects[i];
     if (r.width < 1 || r.height < 1) continue;
-    out.push({
-      x: clamp01((r.left - containerRect.left) / containerRect.width),
-      y: clamp01((r.top - containerRect.top) / containerRect.height),
-      width: clamp01(r.width / containerRect.width),
-      height: clamp01(r.height / containerRect.height),
-    });
+    const left = clamp01((r.left - containerRect.left) / containerRect.width);
+    const right = clamp01((r.left + r.width - containerRect.left) / containerRect.width);
+    const top = clamp01((r.top - containerRect.top) / containerRect.height);
+    const bottom = clamp01((r.top + r.height - containerRect.top) / containerRect.height);
+    const width = right - left;
+    const height = bottom - top;
+    if (width <= 0.001 || height <= 0.001) continue;
+    // Skip degenerate container-sized bounding rects that some browsers emit on wrapped spans
+    if (height > 0.35) continue;
+    out.push({ x: left, y: top, width, height });
   }
   return mergeNearbyLineRects(out);
 }
