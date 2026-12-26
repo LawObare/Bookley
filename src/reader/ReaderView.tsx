@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { GrabfoldBook, type GrabfoldBookHandle, type PageRef } from 'grabfold/react';
+import { createPageTurnSound, type PageTurnSound } from 'grabfold/sound';
+import { defaultPageTurnTakes } from 'grabfold/sounds';
+import { supportsWebGL, webglFold } from 'grabfold/webgl';
 import type * as pdfjsLib from 'pdfjs-dist';
 import {
   ArrowLeft,
@@ -14,14 +18,27 @@ import {
 import errorPdfSvg from '@/assets/illustrations/error-pdf.svg';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PdfPasswordRequiredError } from '@/db/importPdf';
-import { db, type BookRecord, type DarkPaperMode, type PageLayoutMode } from '@/db/schema';
+import {
+  db,
+  type BookRecord,
+  type DarkPaperMode,
+  type PageLayoutMode,
+  type PageTurnMode,
+} from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
+import {
+  getGrabfoldShape,
+  grabfoldPositionToPdfPage,
+  pageRefToPdfPage,
+  pdfPageToGrabfoldPosition,
+} from './grabfoldAdapter';
 import { openPdfDocument } from './pdfEngine';
-import { PdfPageCanvas } from './PdfPageCanvas';
+import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
 import { ReaderSettingsPopover } from './ReaderSettingsPopover';
 import {
   clampPage,
   formatPageRange,
+  getDarkPaperFilter,
   getNextPage,
   getPrefetchWindow,
   getPrevPage,
@@ -38,11 +55,16 @@ interface ReaderViewProps {
 
 const PREF_LAYOUT_KEY = 'bookley-reader-layout';
 const PREF_DARK_PAPER_KEY = 'bookley-reader-dark-paper';
+const PREF_TURN_MODE_KEY = 'bookley-reader-turn-mode';
+const PREF_TURN_SOUND_KEY = 'bookley-reader-turn-sound';
 
 export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps) {
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pageCount, setPageCount] = useState<number>(book.pageCount || 1);
-  const [currentPage, setCurrentPage] = useState<number>(clampPage(book.currentPage || 1, book.pageCount || 1));
+  const [pageRatio, setPageRatio] = useState<number>(0.75);
+  const [currentPage, setCurrentPage] = useState<number>(
+    clampPage(book.currentPage || 1, book.pageCount || 1),
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [passwordNeeded, setPasswordNeeded] = useState<{ incorrect: boolean } | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
@@ -64,16 +86,29 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     if (stored === 'sepia' || stored === 'smart' || stored === 'original') return stored;
     return 'original';
   });
+  const [pageTurnMode, setPageTurnMode] = useState<PageTurnMode>(() => {
+    const stored =
+      typeof window !== 'undefined' ? window.localStorage.getItem(PREF_TURN_MODE_KEY) : null;
+    return stored === 'curl' ? 'curl' : 'fold';
+  });
+  const [pageTurnSound, setPageTurnSound] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(PREF_TURN_SOUND_KEY) === 'true';
+  });
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const bookHandleRef = useRef<GrabfoldBookHandle>(null);
+  const soundRef = useRef<PageTurnSound | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
   });
 
-  // Bounded LRU cache of pre-fetched PDFPageProxy references for instant flipping
   const pageCacheRef = useRef<LruCache<number, pdfjsLib.PDFPageProxy>>(
     new LruCache<number, pdfjsLib.PDFPageProxy>(8),
+  );
+  const textureCacheRef = useRef<LruCache<string, HTMLCanvasElement>>(
+    new LruCache<string, HTMLCanvasElement>(12),
   );
 
   // Live bookmarks for this book
@@ -93,6 +128,38 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [bookmarks, visiblePages],
   );
 
+  const grabfoldShape = useMemo(
+    () => getGrabfoldShape(pageCount, effectiveLayout),
+    [pageCount, effectiveLayout],
+  );
+  const grabfoldPosition = useMemo(
+    () => pdfPageToGrabfoldPosition(currentPage, pageCount, effectiveLayout),
+    [currentPage, pageCount, effectiveLayout],
+  );
+
+  // Manage optional Web Audio page-turn sound (OFF by default)
+  useEffect(() => {
+    const sound = createPageTurnSound({
+      takes: defaultPageTurnTakes,
+      volume: 0.45,
+      muted: true,
+    });
+    soundRef.current = sound;
+    return () => {
+      sound.dispose();
+      soundRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const sound = soundRef.current;
+    if (!sound) return;
+    sound.muted = !pageTurnSound;
+    if (pageTurnSound) {
+      void sound.preload().catch(() => {});
+    }
+  }, [pageTurnSound]);
+
   // Track responsive viewport breakpoint (< 768px forces single-page)
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth < 768);
@@ -100,7 +167,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Observe reader stage size for crisp dynamic fit-to-screen rendering
+  // Observe reader stage size for crisp zoomed rendering and WebGL textures
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -116,11 +183,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     return () => ro.disconnect();
   }, []);
 
-  // Open PDF document (with session-only password support)
+  // Open PDF document (with session-only password support & aspect ratio detection)
   useEffect(() => {
     let active = true;
     let destroyFn: (() => Promise<void>) | null = null;
     pageCacheRef.current.clear();
+    textureCacheRef.current.clear();
     setLoadError(null);
 
     const load = async () => {
@@ -135,6 +203,18 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         setPdfDoc(handle.doc);
         setPageCount(handle.doc.numPages);
         setCurrentPage((prev) => clampPage(prev, handle.doc.numPages));
+
+        // Sample page 1 aspect ratio so the open book matches the PDF's real proportions
+        try {
+          const firstPage = await handle.doc.getPage(1);
+          const vp = firstPage.getViewport({ scale: 1 });
+          if (active && vp.width > 0 && vp.height > 0) {
+            const ratio = Math.max(0.45, Math.min(2.0, vp.width / vp.height));
+            setPageRatio(ratio);
+          }
+        } catch {
+          // Keep default 3:4 ratio
+        }
       } catch (error) {
         if (!active) return;
         if (error instanceof PdfPasswordRequiredError) {
@@ -150,9 +230,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     return () => {
       active = false;
       pageCacheRef.current.clear();
+      textureCacheRef.current.clear();
       if (destroyFn) void destroyFn();
     };
   }, [book.id, book.storageKind, sessionPassword]);
+
+  // Clear WebGL texture cache when theme or dark paper filter changes
+  useEffect(() => {
+    textureCacheRef.current.clear();
+  }, [theme, darkPaperMode, effectiveLayout]);
 
   // Pre-warm neighboring pages in the LRU cache for smooth turning
   useEffect(() => {
@@ -169,7 +255,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   }, [pdfDoc, visiblePages, pageCount]);
 
   // Persist reading progress quietly in Dexie
-  const goToPage = useCallback(
+  const persistPage = useCallback(
     (target: number) => {
       const clamped = clampPage(target, pageCount);
       setCurrentPage(clamped);
@@ -181,13 +267,34 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [book.id, pageCount],
   );
 
+  const handleScrub = useCallback(
+    (targetPage: number) => {
+      const clamped = clampPage(targetPage, pageCount);
+      persistPage(clamped);
+      if (zoom <= 1 && bookHandleRef.current) {
+        bookHandleRef.current.jumpTo(
+          pdfPageToGrabfoldPosition(clamped, pageCount, effectiveLayout),
+        );
+      }
+    },
+    [pageCount, persistPage, zoom, effectiveLayout],
+  );
+
   const handleNext = useCallback(() => {
-    goToPage(getNextPage(currentPage, pageCount, effectiveLayout));
-  }, [currentPage, pageCount, effectiveLayout, goToPage]);
+    if (zoom <= 1 && bookHandleRef.current) {
+      void bookHandleRef.current.next();
+      return;
+    }
+    persistPage(getNextPage(currentPage, pageCount, effectiveLayout));
+  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
   const handlePrev = useCallback(() => {
-    goToPage(getPrevPage(currentPage, pageCount, effectiveLayout));
-  }, [currentPage, pageCount, effectiveLayout, goToPage]);
+    if (zoom <= 1 && bookHandleRef.current) {
+      void bookHandleRef.current.prev();
+      return;
+    }
+    persistPage(getPrevPage(currentPage, pageCount, effectiveLayout));
+  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -238,14 +345,77 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     window.localStorage.setItem(PREF_DARK_PAPER_KEY, next);
   };
 
-  // Compute max width/height for each rendered page inside the open book stage
+  const handleChangeTurnMode = (next: PageTurnMode) => {
+    setPageTurnMode(next);
+    window.localStorage.setItem(PREF_TURN_MODE_KEY, next);
+  };
+
+  const handleChangeTurnSound = (enabled: boolean) => {
+    setPageTurnSound(enabled);
+    window.localStorage.setItem(PREF_TURN_SOUND_KEY, String(enabled));
+  };
+
+  const darkFilter = getDarkPaperFilter(theme === 'dark', darkPaperMode);
+
+  // Optional GPU cylinder curl via grabfold/webgl (gracefully falls back to DOM fold)
+  const foldRenderer = useMemo(() => {
+    if (!pdfDoc || pageTurnMode !== 'curl' || !supportsWebGL()) {
+      return null;
+    }
+    return webglFold({
+      cache: 12,
+      radius: 0.14,
+      segments: 48,
+      maxPixelRatio: 2,
+      texture: async (pageRef: PageRef) => {
+        const pdfPage = pageRefToPdfPage(pageRef, pageCount, effectiveLayout);
+        if (!pdfPage) return null;
+        const key = `${pdfPage}-${theme}-${darkPaperMode}-${effectiveLayout}`;
+        const cached = textureCacheRef.current.get(key);
+        if (cached) return cached;
+        const estW = effectiveLayout === 'spread' ? stageSize.width / 2 : stageSize.width;
+        const estH = stageSize.height;
+        const canvas = await renderPdfPageToCanvas(
+          pdfDoc,
+          pdfPage,
+          Math.max(300, estW),
+          Math.max(400, estH),
+          darkFilter,
+        );
+        textureCacheRef.current.set(key, canvas);
+        return canvas;
+      },
+    });
+  }, [pdfDoc, pageTurnMode, pageCount, effectiveLayout, theme, darkPaperMode, stageSize.width, stageSize.height, darkFilter]);
+
+  const renderGrabfoldPage = useCallback(
+    (pageRef: PageRef) => {
+      if (!pdfDoc) return null;
+      const pdfPage = pageRefToPdfPage(pageRef, pageCount, effectiveLayout);
+      if (!pdfPage) {
+        return <div className="h-full w-full bg-[var(--paper)]" aria-hidden="true" />;
+      }
+      const isBookmarked = bookmarks.some((bm) => bm.pageNumber === pdfPage);
+      return (
+        <PdfPageCanvas
+          doc={pdfDoc}
+          pageNumber={pdfPage}
+          fillContainer
+          isDark={theme === 'dark'}
+          darkPaperMode={darkPaperMode}
+          isBookmarked={isBookmarked}
+        />
+      );
+    },
+    [pdfDoc, pageCount, effectiveLayout, bookmarks, theme, darkPaperMode],
+  );
+
   const isSpreadRendered = visiblePages.length === 2;
-  const pageMaxWidth = Math.max(
+  const zoomedMaxWidth = Math.max(
     180,
     isSpreadRendered ? (stageSize.width - 28) / 2 : stageSize.width - 20,
   );
-  const pageMaxHeight = Math.max(240, stageSize.height - 16);
-
+  const zoomedMaxHeight = Math.max(240, stageSize.height - 16);
   const progressPct = pageCount > 1 ? ((visiblePages[0] - 1) / (pageCount - 1)) * 100 : 100;
 
   return (
@@ -327,10 +497,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           theme={theme}
           darkPaperMode={darkPaperMode}
           pageLayout={pageLayout}
+          pageTurnMode={pageTurnMode}
+          pageTurnSound={pageTurnSound}
           isMobile={isMobile}
           onChangeTheme={onSetTheme}
           onChangeDarkPaperMode={handleChangeDarkPaper}
           onChangePageLayout={handleChangeLayout}
+          onChangePageTurnMode={handleChangeTurnMode}
+          onChangePageTurnSound={handleChangeTurnSound}
         />
       )}
 
@@ -399,88 +573,83 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </form>
         ) : !pdfDoc ? (
           <p className="text-[14px] text-[var(--ink-muted)]">Opening book…</p>
-        ) : (
-          <div className="relative flex items-center justify-center">
-            {/* Subtle edge navigation arrows on desktop (hidden when zoomed in so panning is uninterrupted) */}
-            {zoom <= 1 && visiblePages[0] > 1 && (
+        ) : zoom <= 1 ? (
+          <div className="relative flex h-full w-full items-center justify-center">
+            {visiblePages[0] > 1 && (
               <button
                 type="button"
                 onClick={handlePrev}
                 aria-label="Previous page"
-                className="absolute left-0 z-30 -translate-x-12 hidden h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)] lg:inline-flex"
+                className="absolute left-1 z-30 hidden h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)] lg:inline-flex"
               >
                 <CaretLeft size={22} />
               </button>
             )}
 
-            {/* Physical Open-Book Sheet */}
-            <div className="relative flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]">
-              {/* Subtle left/right stacked paper-edge strips */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-[4px] bottom-[4px] -left-[5px] w-[5px] rounded-l-[2px]"
-                style={{
-                  background:
-                    'repeating-linear-gradient(90deg, var(--border) 0 1px, var(--paper) 1px 2.5px)',
+            <div className="flex h-full w-full max-w-[1260px] items-center justify-center lg:px-10">
+              <GrabfoldBook
+                key={`${book.id}-${effectiveLayout}-${pageTurnMode}`}
+                ref={bookHandleRef}
+                sheets={grabfoldShape.sheets}
+                covers="none"
+                lastBack={grabfoldShape.lastBack}
+                layout={effectiveLayout}
+                fit="contain"
+                pageRatio={pageRatio}
+                position={grabfoldPosition}
+                onPositionChange={(pos) => {
+                  const nextPdf = grabfoldPositionToPdfPage(pos, pageCount, effectiveLayout);
+                  if (nextPdf !== currentPage) {
+                    persistPage(nextPdf);
+                  }
                 }}
+                renderPage={renderGrabfoldPage}
+                foldRenderer={foldRenderer}
+                sound={soundRef.current}
+                gestures
+                peek
+                flick
+                thickness={10}
+                gutter={0.28}
+                shadow={0.38}
+                keyboard={false}
+                label={book.title}
+                className="h-full w-full"
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-[4px] -right-[5px] bottom-[4px] w-[5px] rounded-r-[2px]"
-                style={{
-                  background:
-                    'repeating-linear-gradient(90deg, var(--paper) 0 1.5px, var(--border) 1.5px 2.5px)',
-                }}
-              />
-
-              {visiblePages.map((pNum, index) => {
-                const side = isSpreadRendered ? (index === 0 ? 'left' : 'right') : 'single';
-                const pageBookmarked = bookmarks.some((bm) => bm.pageNumber === pNum);
-                return (
-                  <PdfPageCanvas
-                    key={pNum}
-                    doc={pdfDoc}
-                    pageNumber={pNum}
-                    maxWidth={pageMaxWidth}
-                    maxHeight={pageMaxHeight}
-                    zoom={zoom}
-                    isDark={theme === 'dark'}
-                    darkPaperMode={darkPaperMode}
-                    side={side}
-                    isBookmarked={pageBookmarked}
-                  />
-                );
-              })}
-
-              {/* Tap-edge page turn zones (only active when not zoomed in so selection/pan stays effortless) */}
-              {zoom <= 1 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Previous page"
-                    onClick={handlePrev}
-                    className="absolute inset-y-0 left-0 z-20 w-[14%] cursor-w-resize bg-transparent"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Next page"
-                    onClick={handleNext}
-                    className="absolute inset-y-0 right-0 z-20 w-[14%] cursor-e-resize bg-transparent"
-                  />
-                </>
-              )}
             </div>
 
-            {zoom <= 1 && visiblePages[visiblePages.length - 1] < pageCount && (
+            {visiblePages[visiblePages.length - 1] < pageCount && (
               <button
                 type="button"
                 onClick={handleNext}
                 aria-label="Next page"
-                className="absolute right-0 z-30 translate-x-12 hidden h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)] lg:inline-flex"
+                className="absolute right-1 z-30 hidden h-[40px] w-[40px] items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)] lg:inline-flex"
               >
                 <CaretRight size={22} />
               </button>
             )}
+          </div>
+        ) : (
+          /* Zoomed Pan Mode (zoom-locks-drag so panning illustrations never flips pages) */
+          <div className="relative flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]">
+            {visiblePages.map((pNum, index) => {
+              const side = isSpreadRendered ? (index === 0 ? 'left' : 'right') : 'single';
+              const pageBookmarked = bookmarks.some((bm) => bm.pageNumber === pNum);
+              return (
+                <PdfPageCanvas
+                  key={pNum}
+                  doc={pdfDoc}
+                  pageNumber={pNum}
+                  maxWidth={zoomedMaxWidth}
+                  maxHeight={zoomedMaxHeight}
+                  zoom={zoom}
+                  isDark={theme === 'dark'}
+                  darkPaperMode={darkPaperMode}
+                  side={side}
+                  isBookmarked={pageBookmarked}
+                />
+              );
+            })}
           </div>
         )}
       </main>
@@ -502,7 +671,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             min={1}
             max={Math.max(1, pageCount)}
             value={visiblePages[0]}
-            onChange={(e) => goToPage(Number(e.target.value))}
+            onChange={(e) => handleScrub(Number(e.target.value))}
             aria-label="Jump to page"
             className="absolute inset-0 h-6 w-full cursor-pointer opacity-0"
           />
