@@ -853,13 +853,16 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         ref={stageRef}
         className={`relative flex flex-1 ${
           zoom > 1
-            ? `items-start justify-start overflow-auto p-4 ${
-                activeTool === 'read' ? 'cursor-grab active:cursor-grabbing' : ''
-              }`
+            ? 'items-start justify-start overflow-auto p-4'
             : 'items-center justify-center overflow-hidden px-2 py-1 sm:px-5 sm:py-2'
         }`}
         onPointerDown={(e) => {
-          if (zoom <= 1 || activeTool !== 'read' || e.button !== 0) return;
+          if (zoom <= 1 || activeTool !== 'read') return;
+          const isMiddleClick = e.button === 1;
+          const isLeftClickOutsidePage =
+            e.button === 0 && !(e.target as Element | null)?.closest('[data-page-number]');
+          if (!isMiddleClick && !isLeftClickOutsidePage) return;
+          if (isMiddleClick) e.preventDefault();
           const el = stageRef.current;
           if (!el) return;
           panStateRef.current = {
