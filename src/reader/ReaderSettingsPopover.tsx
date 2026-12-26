@@ -1,24 +1,32 @@
-import type { DarkPaperMode, PageLayoutMode } from '@/db/schema';
+import type { DarkPaperMode, PageLayoutMode, PageTurnMode } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
 
 interface ReaderSettingsPopoverProps {
   theme: ThemeMode;
   darkPaperMode: DarkPaperMode;
   pageLayout: PageLayoutMode;
+  pageTurnMode: PageTurnMode;
+  pageTurnSound: boolean;
   isMobile: boolean;
   onChangeTheme: (theme: ThemeMode) => void;
   onChangeDarkPaperMode: (mode: DarkPaperMode) => void;
   onChangePageLayout: (layout: PageLayoutMode) => void;
+  onChangePageTurnMode: (mode: PageTurnMode) => void;
+  onChangePageTurnSound: (enabled: boolean) => void;
 }
 
 export function ReaderSettingsPopover({
   theme,
   darkPaperMode,
   pageLayout,
+  pageTurnMode,
+  pageTurnSound,
   isMobile,
   onChangeTheme,
   onChangeDarkPaperMode,
   onChangePageLayout,
+  onChangePageTurnMode,
+  onChangePageTurnSound,
 }: ReaderSettingsPopoverProps) {
   const segClass = (active: boolean) =>
     `rounded-[5px] border px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
@@ -31,7 +39,7 @@ export function ReaderSettingsPopover({
     <div
       role="dialog"
       aria-label="Reading settings"
-      className="absolute top-[52px] right-3 z-40 flex w-[272px] flex-col gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-4 shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
+      className="absolute top-[52px] right-3 z-40 flex w-[276px] flex-col gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-4 shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
     >
       <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Theme</span>
@@ -53,7 +61,7 @@ export function ReaderSettingsPopover({
         </div>
       </div>
 
-      <div className={`flex flex-col gap-1.5 ${!isMobile ? 'border-b border-[var(--border)] pb-3' : ''}`}>
+      <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Dark Paper Mode</span>
         <div className="grid grid-cols-3 gap-1.5">
           {(
@@ -76,7 +84,7 @@ export function ReaderSettingsPopover({
       </div>
 
       {!isMobile && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
           <span className="text-[12px] font-medium text-[var(--ink-muted)]">
             Page Layout (Desktop)
           </span>
@@ -98,6 +106,46 @@ export function ReaderSettingsPopover({
           </div>
         </div>
       )}
+
+      <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
+        <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page Turn</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangePageTurnMode('fold')}
+            className={segClass(pageTurnMode === 'fold')}
+          >
+            Soft Fold
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangePageTurnMode('curl')}
+            className={segClass(pageTurnMode === 'curl')}
+          >
+            3D Curl
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page-Turn Sound</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangePageTurnSound(false)}
+            className={segClass(!pageTurnSound)}
+          >
+            Off
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangePageTurnSound(true)}
+            className={segClass(pageTurnSound)}
+          >
+            Rustle
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
