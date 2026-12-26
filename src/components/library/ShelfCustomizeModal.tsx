@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { Check, X } from '@phosphor-icons/react';
 import type { ShelfDecorId, ShelfWoodFinish } from '@/db/schema';
 import type { ShelfStylePreferences } from '@/hooks/useShelfCustomization';
-import { SHELF_DECOR_CATALOG, SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
+import {
+  MAX_DECOR_PER_SHELF,
+  SHELF_DECOR_CATALOG,
+  SHELF_WOOD_THEMES,
+  ShelfDecorItem,
+  type ShelfDecorGroup,
+} from './ShelfDecor';
 
 interface ShelfCustomizeModalProps {
   title: string;
@@ -46,15 +52,14 @@ export function ShelfCustomizeModal({
   const toggleDecor = (id: ShelfDecorId) => {
     if (selectedDecor.includes(id)) {
       onChangeDecor(selectedDecor.filter((d) => d !== id));
-    } else if (selectedDecor.length < 3) {
+    } else if (selectedDecor.length < MAX_DECOR_PER_SHELF) {
       onChangeDecor([...selectedDecor, id]);
     } else {
       onChangeDecor([...selectedDecor.slice(1), id]);
     }
   };
 
-  const plants = SHELF_DECOR_CATALOG.filter((item) => item.group === 'Plants');
-  const objects = SHELF_DECOR_CATALOG.filter((item) => item.group === 'Reading Objects');
+  const groups: ShelfDecorGroup[] = ['Plants', 'Desk & Study', 'Curios & Collectibles'];
 
   return (
     <div
@@ -164,88 +169,57 @@ export function ShelfCustomizeModal({
           </div>
 
           {/* Decor Picker */}
-          <div>
-            <div className="mb-2.5 flex items-baseline justify-between">
-              <p className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                Plants (up to 3 items per shelf)
-              </p>
-              <span className="text-[12px] text-[var(--ink-muted)]">
-                {selectedDecor.length} / 3 selected
-              </span>
-            </div>
-            <div className="grid grid-cols-4 gap-2">
-              {plants.map((item) => {
-                const active = selectedDecor.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => toggleDecor(item.id)}
-                    className={`relative flex flex-col items-center justify-end gap-1.5 rounded-[8px] border p-2.5 transition-colors ${
-                      active
-                        ? 'border-[var(--primary)] bg-[var(--primary-tint)]'
-                        : 'border-[var(--border)] bg-[var(--shelf-back)]/90 hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {active && (
-                      <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-ink)]">
-                        <Check size={10} weight="bold" />
-                      </span>
-                    )}
-                    <div className="flex h-[56px] items-end justify-center overflow-hidden">
-                      <ShelfDecorItem id={item.id} />
-                    </div>
-                    <span
-                      className={`text-[11px] font-medium leading-tight ${
-                        active ? 'text-[var(--primary)]' : 'text-[#FAF8F7]'
-                      }`}
-                    >
-                      {item.label}
+          {groups.map((groupName, groupIdx) => {
+            const items = SHELF_DECOR_CATALOG.filter((item) => item.group === groupName);
+            return (
+              <div key={groupName}>
+                <div className="mb-2.5 flex items-baseline justify-between">
+                  <p className="text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                    {groupName}
+                    {groupIdx === 0 ? ` (up to ${MAX_DECOR_PER_SHELF} items per shelf)` : ''}
+                  </p>
+                  {groupIdx === 0 && (
+                    <span className="text-[12px] text-[var(--ink-muted)]">
+                      {selectedDecor.length} / {MAX_DECOR_PER_SHELF} selected
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="mb-2.5 text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-              Reading Objects
-            </p>
-            <div className="grid grid-cols-4 gap-2">
-              {objects.map((item) => {
-                const active = selectedDecor.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => toggleDecor(item.id)}
-                    className={`relative flex flex-col items-center justify-end gap-1.5 rounded-[8px] border p-2.5 transition-colors ${
-                      active
-                        ? 'border-[var(--primary)] bg-[var(--primary-tint)]'
-                        : 'border-[var(--border)] bg-[var(--shelf-back)]/90 hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    {active && (
-                      <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-ink)]">
-                        <Check size={10} weight="bold" />
-                      </span>
-                    )}
-                    <div className="flex h-[56px] items-end justify-center overflow-hidden">
-                      <ShelfDecorItem id={item.id} />
-                    </div>
-                    <span
-                      className={`text-[11px] font-medium leading-tight ${
-                        active ? 'text-[var(--primary)]' : 'text-[#FAF8F7]'
-                      }`}
-                    >
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {items.map((item) => {
+                    const active = selectedDecor.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleDecor(item.id)}
+                        className={`relative flex flex-col items-center justify-end gap-1.5 rounded-[8px] border p-2.5 transition-colors ${
+                          active
+                            ? 'border-[var(--primary)] bg-[var(--primary-tint)]'
+                            : 'border-[var(--border)] bg-[var(--shelf-back)]/90 hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        {active && (
+                          <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-ink)]">
+                            <Check size={10} weight="bold" />
+                          </span>
+                        )}
+                        <div className="flex h-[58px] items-end justify-center overflow-hidden">
+                          <ShelfDecorItem id={item.id} compact />
+                        </div>
+                        <span
+                          className={`text-center text-[11px] font-medium leading-tight ${
+                            active ? 'text-[var(--primary)]' : 'text-[#FAF8F7]'
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="flex justify-end border-t border-[var(--border)] px-6 py-3.5">
