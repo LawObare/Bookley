@@ -6,6 +6,7 @@ import {
   DotsThreeVertical,
   Export,
   FolderSimple,
+  Image as ImageIcon,
   PencilSimple,
   Trash,
 } from '@phosphor-icons/react';
@@ -15,6 +16,7 @@ interface BookContextMenuProps {
   book: BookRecord;
   categories: ShelfCategoryRecord[];
   onRename: (book: BookRecord) => void;
+  onChangeCover: (book: BookRecord) => void;
   onSetShelf: (book: BookRecord, shelf: BookShelf) => void;
   onMoveToCategory: (book: BookRecord, categoryId: string | null) => void;
   onExportNotes: (book: BookRecord) => void;
@@ -26,6 +28,7 @@ export function BookContextMenu({
   book,
   categories,
   onRename,
+  onChangeCover,
   onSetShelf,
   onMoveToCategory,
   onExportNotes,
@@ -92,6 +95,19 @@ export function BookContextMenu({
           >
             <PencilSimple size={16} aria-hidden="true" />
             <span>Rename</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onChangeCover(book);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-left text-[13.5px] font-medium text-[var(--ink)] hover:bg-[var(--desk)]"
+          >
+            <ImageIcon size={16} aria-hidden="true" />
+            <span>Change Cover</span>
           </button>
 
           {book.shelf === 'finished' ? (
