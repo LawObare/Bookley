@@ -17,6 +17,7 @@ import {
   HIGHLIGHTER_TINTS,
   mergeNearbyLineRects,
   normalizeDomRects,
+  NOTE_SIZES,
 } from '../annotationUtils';
 
 describe('annotationUtils', () => {
@@ -179,9 +180,17 @@ describe('annotationUtils', () => {
   });
 
   it('scales note font size and ink stroke width proportionally with page width', () => {
+    expect(NOTE_SIZES.map((s) => s.id)).toEqual(['2XS', 'XS', 'S', 'M', 'L', 'XL']);
+    expect(computeScaledNoteFontPx('2XS', 600)).toBe(9);
+    expect(computeScaledNoteFontPx('2XS', 400)).toBe(6);
+    expect(computeScaledNoteFontPx('XS', 600)).toBe(12);
+    expect(computeScaledNoteFontPx('S', 600)).toBe(15);
     expect(computeScaledNoteFontPx('M', 600)).toBe(19);
     expect(computeScaledNoteFontPx('M', 1200)).toBe(38);
     expect(computeScaledNoteFontPx('M', 300)).toBe(9.5);
+    expect(computeScaledNoteFontPx('L', 600)).toBe(24);
+    expect(computeScaledNoteFontPx('XL', 600)).toBe(30);
+    expect(computeScaledNoteFontPx('XL', 1200)).toBe(60);
     expect(computeScaledInkWidth(3.6, 600)).toBe(3.6);
     expect(computeScaledInkWidth(3.6, 1200)).toBe(7.2);
     expect(computeScaledInkWidth(3.6, 300)).toBe(1.8);
