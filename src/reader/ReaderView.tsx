@@ -14,6 +14,7 @@ import {
   MagnifyingGlass,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
+  Notebook,
   SlidersHorizontal,
   WarningCircle,
 } from '@phosphor-icons/react';
@@ -47,7 +48,12 @@ import {
 import { extractOutline, openPdfDocument, type PdfOutlineItem } from './pdfEngine';
 import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
 import { extractBookPageTexts, findTextMatchesInPages } from './pdfSearch';
-import { ReaderDrawer } from './ReaderDrawer';
+import {
+  ContentsPanel,
+  NotesBookmarksPanel,
+  ReaderMobileSheet,
+  type ReaderMobileSheetTab,
+} from './ReaderDrawer';
 import { ReaderSearchBar } from './ReaderSearchBar';
 import { ReaderSettingsPopover } from './ReaderSettingsPopover';
 import {
@@ -73,6 +79,8 @@ const PREF_LAYOUT_KEY = 'bookley-reader-layout';
 const PREF_DARK_PAPER_KEY = 'bookley-reader-dark-paper';
 const PREF_TURN_MODE_KEY = 'bookley-reader-turn-mode';
 const PREF_TURN_SOUND_KEY = 'bookley-reader-turn-sound';
+const PREF_CONTENTS_OPEN_KEY = 'bookley-reader-contents-open';
+const PREF_NOTES_OPEN_KEY = 'bookley-reader-notes-open';
 
 export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps) {
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
@@ -86,8 +94,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [passwordInput, setPasswordInput] = useState('');
   const [sessionPassword, setSessionPassword] = useState<string | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
-  const [showDrawer, setShowDrawer] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [mobileSheetTab, setMobileSheetTab] = useState<ReaderMobileSheetTab | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [pageTexts, setPageTexts] = useState<string[] | null>(null);
   const [isIndexingSearch, setIsIndexingSearch] = useState(false);
@@ -112,6 +120,20 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     const stored =
       typeof window !== 'undefined' ? window.localStorage.getItem(PREF_LAYOUT_KEY) : null;
     return stored === 'single' ? 'single' : 'spread';
+  });
+  const [showContents, setShowContents] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const stored = window.localStorage.getItem(PREF_CONTENTS_OPEN_KEY);
+    if (stored === 'true' || stored === 'false') return stored === 'true';
+    const layout = window.localStorage.getItem(PREF_LAYOUT_KEY);
+    return window.innerWidth >= 1200 && layout === 'single';
+  });
+  const [showNotes, setShowNotes] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const stored = window.localStorage.getItem(PREF_NOTES_OPEN_KEY);
+    if (stored === 'true' || stored === 'false') return stored === 'true';
+    const layout = window.localStorage.getItem(PREF_LAYOUT_KEY);
+    return window.innerWidth >= 1200 && layout === 'single';
   });
   const [darkPaperMode, setDarkPaperMode] = useState<DarkPaperMode>(() => {
     const stored =
@@ -571,8 +593,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           setShowSearch(false);
         } else if (showSettings) {
           setShowSettings(false);
-        } else if (showDrawer) {
-          setShowDrawer(false);
+        } else if (mobileSheetTab) {
+          setMobileSheetTab(null);
         } else if (activeTool !== 'read') {
           setActiveTool('read');
         } else {
@@ -590,10 +612,38 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     handleRedo,
     showSearch,
     showSettings,
-    showDrawer,
+    mobileSheetTab,
     activeTool,
     onClose,
   ]);
+
+  const handleToggleContents = () => {
+    if (isMobile) {
+      setShowSettings(false);
+      setShowSearch(false);
+      setMobileSheetTab((prev) => (prev === 'contents' ? null : 'contents'));
+      return;
+    }
+    setShowContents((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(PREF_CONTENTS_OPEN_KEY, String(next));
+      return next;
+    });
+  };
+
+  const handleToggleNotes = () => {
+    if (isMobile) {
+      setShowSettings(false);
+      setShowSearch(false);
+      setMobileSheetTab((prev) => (prev === 'notes' || prev === 'bookmarks' ? null : 'notes'));
+      return;
+    }
+    setShowNotes((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(PREF_NOTES_OPEN_KEY, String(next));
+      return next;
+    });
+  };
 
   const handleChangeLayout = (next: PageLayoutMode) => {
     setPageLayout(next);
@@ -711,7 +761,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--desk)] text-[var(--ink)]">
       {/* Minimal Top Bar */}
-      <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 px-2.5 sm:px-5">
+      <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--paper)]/75 px-2.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
@@ -721,7 +771,21 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           >
             <ArrowLeft size={19} />
           </button>
-          <h1 className="font-display truncate text-[15px] font-semibold text-[var(--ink)] sm:text-[16px]">
+          <button
+            type="button"
+            onClick={handleToggleContents}
+            aria-label="Table of contents"
+            aria-expanded={isMobile ? mobileSheetTab === 'contents' : showContents}
+            title="Contents"
+            className={`inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] ${
+              (isMobile ? mobileSheetTab === 'contents' : showContents)
+                ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <ListBullets size={19} />
+          </button>
+          <h1 className="font-display truncate pl-0.5 text-[15px] font-semibold text-[var(--ink)] sm:text-[16px]">
             {book.title}
           </h1>
         </div>
@@ -774,18 +838,23 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
           <button
             type="button"
-            onClick={() => {
-              setShowSettings(false);
-              setShowSearch(false);
-              setShowDrawer((prev) => !prev);
-            }}
-            aria-label="Contents, bookmarks and notes"
-            aria-expanded={showDrawer}
-            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
-              showDrawer ? 'bg-[var(--paper)] text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
+            onClick={handleToggleNotes}
+            aria-label="Notes and bookmarks"
+            aria-expanded={
+              isMobile
+                ? mobileSheetTab === 'notes' || mobileSheetTab === 'bookmarks'
+                : showNotes
+            }
+            title="Notes & Bookmarks"
+            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] ${
+              (isMobile
+                ? mobileSheetTab === 'notes' || mobileSheetTab === 'bookmarks'
+                : showNotes)
+                ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
             }`}
           >
-            <ListBullets size={19} />
+            <Notebook size={19} />
           </button>
 
           <button
@@ -855,25 +924,38 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         />
       )}
 
-      {showDrawer && (
-        <ReaderDrawer
+      {isMobile && mobileSheetTab && (
+        <ReaderMobileSheet
           outline={outline}
           bookmarks={bookmarks}
           annotations={annotations}
           currentPage={visiblePages[0]}
+          initialTab={mobileSheetTab}
           onJumpToPage={(pageNumber) => {
             handleScrub(pageNumber);
-            if (isMobile) setShowDrawer(false);
+            setMobileSheetTab(null);
           }}
           onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
           onDeleteAnnotation={(id) => void db.annotations.delete(id)}
           onExportNotes={() => void handleExportNotes()}
-          onClose={() => setShowDrawer(false)}
+          onClose={() => setMobileSheetTab(null)}
         />
       )}
 
-      {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
-      <main
+      {/* Docked 3-Column Desktop Workspace: Contents | Book Stage | Notes & Bookmarks */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {!isMobile && showContents && (
+          <ContentsPanel
+            outline={outline}
+            currentPage={visiblePages[0]}
+            onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
+            onClose={handleToggleContents}
+          />
+        )}
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
+          <main
         ref={stageRef}
         className={`relative flex flex-1 ${
           zoom > 1
@@ -1115,6 +1197,22 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <span className="min-w-[36px] tabular-nums">{pageCount}</span>
         </div>
       </footer>
+        </div>
+
+        {!isMobile && showNotes && (
+          <NotesBookmarksPanel
+            outline={outline}
+            bookmarks={bookmarks}
+            annotations={annotations}
+            currentPage={visiblePages[0]}
+            onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
+            onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
+            onDeleteAnnotation={(id) => void db.annotations.delete(id)}
+            onExportNotes={() => void handleExportNotes()}
+            onClose={handleToggleNotes}
+          />
+        )}
+      </div>
     </div>
   );
 }
