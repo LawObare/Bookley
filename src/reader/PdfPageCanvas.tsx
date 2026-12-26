@@ -239,13 +239,15 @@ export function PdfPageCanvas({
       <div
         className="relative"
         style={
-          dimensions ? { width: dimensions.width, height: dimensions.height } : undefined
+          dimensions
+            ? { width: dimensions.width, height: dimensions.height, isolation: 'isolate' }
+            : { isolation: 'isolate' }
         }
       >
         {/* Rendered PDF page (kept true-to-color for illustrations in 'original' Dark Paper Mode) */}
         <canvas
           ref={canvasRef}
-          className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : 'opacity-100'}`}
+          className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : ''}`}
           style={filter ? { filter } : undefined}
         />
 
