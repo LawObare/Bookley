@@ -1,0 +1,941 @@
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import {
+  Books,
+  CheckCircle,
+  Export,
+  FolderSimplePlus,
+  Info,
+  MagnifyingGlass,
+  Moon,
+  PaintBrush,
+  Plus,
+  SquaresFour,
+  Sun,
+  UploadSimple,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react';
+import emptyLibrarySvg from '@/assets/illustrations/empty-library.svg';
+import emptySearchSvg from '@/assets/illustrations/empty-search.svg';
+import { EmptyState } from '@/components/common/EmptyState';
+import {
+  exportBookNotes,
+  exportFullLibraryBackup,
+  importBookNotes,
+  importFullLibraryBackup,
+  triggerJsonDownload,
+} from '@/db/backup';
+import { InvalidPdfError, PdfPasswordRequiredError } from '@/db/importPdf';
+import type {
+  BookRecord,
+  BookShelf,
+  ShelfCategoryRecord,
+  ShelfDecorId,
+  ShelfDecorPlacement,
+} from '@/db/schema';
+import { useShelfCustomization } from '@/hooks/useShelfCustomization';
+import type { ThemeMode } from '@/hooks/useTheme';
+import { CoverGrid } from './CoverGrid';
+import { ShelfCustomizeModal } from './ShelfCustomizeModal';
+import { StandingBookshelf } from './StandingBookshelf';
+
+type FilterTab = 'all' | 'reading' | 'finished';
+type LibraryViewMode = 'shelf' | 'grid';
+type NoticeTone = 'info' | 'success' | 'error';
+
+interface NoticeState {
+  tone: NoticeTone;
+  message: string;
+}
+
+const VIEW_MODE_KEY = 'bookley-library-view';
+
+interface LibraryViewProps {
+  books: BookRecord[];
+  categories: ShelfCategoryRecord[];
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onOpenBook: (book: BookRecord) => void;
+  onImportFiles: (
+    files: FileList | File[],
+    password?: string,
+  ) => Promise<Array<{ status: 'added' | 'duplicate'; book: BookRecord }>>;
+  onRenameBook: (id: string, title: string, author: string) => Promise<void>;
+  onSetShelf: (id: string, shelf: BookShelf) => Promise<void>;
+  onMoveToCategory: (id: string, categoryId: string | null) => Promise<void>;
+  onCreateCategory: (name: string) => Promise<ShelfCategoryRecord>;
+  onRenameCategory: (id: string, name: string) => Promise<void>;
+  onUpdateCategoryDecor: (
+    id: string,
+    decor: ShelfDecorId[],
+    decorPlacements?: ShelfDecorPlacement[],
+  ) => Promise<void>;
+  onReorderBook: (bookId: string, targetCategoryId: string | null, insertIndex: number) => Promise<void>;
+  onDeleteCategory: (id: string) => Promise<void>;
+  onDeleteBook: (book: BookRecord) => Promise<void>;
+}
+
+export function LibraryView({
+  books,
+  categories,
+  theme,
+  onToggleTheme,
+  onOpenBook,
+  onImportFiles,
+  onRenameBook,
+  onSetShelf,
+  onMoveToCategory,
+  onCreateCategory,
+  onRenameCategory,
+  onUpdateCategoryDecor,
+  onReorderBook,
+  onDeleteCategory,
+  onDeleteBook,
+}: LibraryViewProps) {
+  const { shelfStyle, updateShelfStyle } = useShelfCustomization();
+  const [filter, setFilter] = useState<FilterTab>('all');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
+    const stored =
+      typeof window !== 'undefined' ? window.localStorage.getItem(VIEW_MODE_KEY) : null;
+    return stored === 'grid' ? 'grid' : 'shelf';
+  });
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [pendingPasswordFile, setPendingPasswordFile] = useState<{
+    file: File;
+    incorrect: boolean;
+  } | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
+  const [showNewShelf, setShowNewShelf] = useState(false);
+  const [newShelfName, setNewShelfName] = useState('');
+  const [customizingTarget, setCustomizingTarget] = useState<{
+    open: boolean;
+    category: ShelfCategoryRecord | null;
+  }>({ open: false, category: null });
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+
+  const changeViewMode = (next: LibraryViewMode) => {
+    setViewMode(next);
+    window.localStorage.setItem(VIEW_MODE_KEY, next);
+  };
+
+  const showNotice = (tone: NoticeTone, message: string) => {
+    setNotice({ tone, message });
+    window.setTimeout(() => {
+      setNotice((current) => (current?.message === message ? null : current));
+    }, 3600);
+  };
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return books.filter((book) => {
+      if (filter === 'reading' && book.shelf !== 'reading') return false;
+      if (filter === 'finished' && book.shelf !== 'finished') return false;
+      if (selectedCategoryFilter === 'general') {
+        if (book.categoryId && categories.some((c) => c.id === book.categoryId)) return false;
+      } else if (selectedCategoryFilter !== 'all') {
+        if (book.categoryId !== selectedCategoryFilter) return false;
+      }
+      if (!q) return true;
+      const catName = book.categoryId
+        ? (categories.find((c) => c.id === book.categoryId)?.name ?? '').toLowerCase()
+        : 'general';
+      return (
+        book.title.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q) ||
+        catName.includes(q)
+      );
+    });
+  }, [books, categories, filter, searchQuery, selectedCategoryFilter]);
+
+  const visibleCategories = useMemo(() => {
+    if (categories.length === 0) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return categories.filter((cat) => {
+      if (selectedCategoryFilter === 'general') return false;
+      if (selectedCategoryFilter !== 'all' && cat.id !== selectedCategoryFilter) return false;
+      if (!q) return true;
+      if (cat.name.toLowerCase().includes(q)) return true;
+      return filteredBooks.some((b) => b.categoryId === cat.id);
+    });
+  }, [categories, filteredBooks, searchQuery, selectedCategoryFilter]);
+
+  const showGeneralShelf = useMemo(() => {
+    if (categories.length === 0) return false;
+    if (selectedCategoryFilter !== 'all' && selectedCategoryFilter !== 'general') return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    if ('general'.includes(q)) return true;
+    return filteredBooks.some(
+      (b) => !b.categoryId || !categories.some((c) => c.id === b.categoryId),
+    );
+  }, [categories, filteredBooks, searchQuery, selectedCategoryFilter]);
+
+  const hasUncategorizedBooks = useMemo(
+    () => books.some((b) => !b.categoryId || !categories.some((c) => c.id === b.categoryId)),
+    [books, categories],
+  );
+
+  const handleIngest = async (files: FileList | File[], password?: string) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
+
+    setIsImporting(true);
+    try {
+      for (const file of fileArray) {
+        try {
+          const [result] = await onImportFiles([file], password);
+          setPendingPasswordFile(null);
+          setPasswordInput('');
+          if (result.status === 'duplicate') {
+            showNotice('info', 'Already on your shelf — opened your copy.');
+            onOpenBook(result.book);
+          } else {
+            if (selectedCategoryFilter !== 'all' && selectedCategoryFilter !== 'general') {
+              await onMoveToCategory(result.book.id, selectedCategoryFilter);
+            }
+            showNotice('success', `Added “${result.book.title}”.`);
+          }
+        } catch (error) {
+          if (error instanceof PdfPasswordRequiredError) {
+            setPendingPasswordFile({ file, incorrect: error.incorrectPassword });
+            return;
+          }
+          if (error instanceof InvalidPdfError) {
+            showNotice('error', error.message);
+          } else {
+            showNotice('error', 'This file could not be opened.');
+          }
+        }
+      }
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files) {
+      void handleIngest(event.target.files);
+    }
+    event.target.value = '';
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    if (event.dataTransfer.files?.length) {
+      void handleIngest(event.dataTransfer.files);
+    }
+  };
+
+  const handleCreateShelf = async () => {
+    const trimmed = newShelfName.trim();
+    if (!trimmed) return;
+    await onCreateCategory(trimmed);
+    setNewShelfName('');
+    setShowNewShelf(false);
+    showNotice('success', `Created shelf “${trimmed}”.`);
+  };
+
+  const handleExportBookNotes = async (book: BookRecord) => {
+    try {
+      const json = await exportBookNotes(book.id);
+      const slug =
+        book.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'book';
+      triggerJsonDownload(`${slug}.bookley.json`, json);
+      showNotice('success', `Exported notes for “${book.title}”.`);
+    } catch {
+      showNotice('error', 'Could not export notes.');
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const json = await exportFullLibraryBackup();
+      triggerJsonDownload(`bookley-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
+      showNotice('success', 'Library backup saved.');
+    } catch {
+      showNotice('error', 'Could not export backup.');
+    }
+  };
+
+  const handleImportBackup = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (text.includes('"book"')) {
+        const res = await importBookNotes(text);
+        showNotice('success', `Imported notes for “${res.bookTitle}”.`);
+      } else {
+        await importFullLibraryBackup(text);
+        showNotice('success', 'Backup restored.');
+      }
+    } catch (error) {
+      showNotice('error', error instanceof Error ? error.message : 'Invalid backup file.');
+    }
+  };
+
+  const openRename = (book: BookRecord) => {
+    setEditingBook(book);
+    setEditTitle(book.title);
+    setEditAuthor(book.author);
+  };
+
+  const handleSaveRename = async () => {
+    if (!editingBook || !editTitle.trim()) return;
+    await onRenameBook(editingBook.id, editTitle, editAuthor);
+    setEditingBook(null);
+    showNotice('success', 'Book updated.');
+  };
+
+  const handleSetShelf = async (book: BookRecord, shelf: BookShelf) => {
+    await onSetShelf(book.id, shelf);
+    showNotice('success', shelf === 'finished' ? 'Marked as Finished.' : 'Moved to Reading.');
+  };
+
+  const handleMoveToCategory = async (book: BookRecord, categoryId: string | null) => {
+    await onMoveToCategory(book.id, categoryId);
+    const label = categoryId
+      ? categories.find((c) => c.id === categoryId)?.name ?? 'shelf'
+      : 'General';
+    showNotice('success', `Moved “${book.title}” to ${label}.`);
+  };
+
+  const handleDeleteCategory = async (category: ShelfCategoryRecord) => {
+    await onDeleteCategory(category.id);
+    if (selectedCategoryFilter === category.id) {
+      setSelectedCategoryFilter('all');
+    }
+    showNotice('info', `Removed shelf “${category.name}” (books kept).`);
+  };
+
+  const handleRenameCategory = async (categoryId: string, name: string) => {
+    await onRenameCategory(categoryId, name);
+    setCustomizingTarget((prev) =>
+      prev.category && prev.category.id === categoryId
+        ? { ...prev, category: { ...prev.category, name } }
+        : prev,
+    );
+    showNotice('success', `Renamed shelf to “${name}”.`);
+  };
+
+  const handleReorderBook = (
+    bookId: string,
+    targetCategoryId: string | null,
+    insertIndex: number,
+  ) => {
+    void onReorderBook(bookId, targetCategoryId, insertIndex);
+  };
+
+  const getPlacementsForShelf = (shelfKey: string): ShelfDecorPlacement[] => {
+    if (shelfKey === 'default' || shelfKey === 'general') {
+      const decor = shelfStyle.defaultDecor;
+      const existing = shelfStyle.defaultDecorPlacements;
+      if (existing && existing.length === decor.length) return [...existing];
+      return decor.map((id, idx) => ({ id, slot: existing?.[idx]?.slot ?? 999 }));
+    }
+    const cat = categories.find((c) => c.id === shelfKey);
+    if (!cat) return [];
+    if (cat.decorPlacements && cat.decorPlacements.length === cat.decor.length) {
+      return [...cat.decorPlacements];
+    }
+    return cat.decor.map((id, idx) => ({ id, slot: cat.decorPlacements?.[idx]?.slot ?? 999 }));
+  };
+
+  const savePlacementsForShelf = (shelfKey: string, next: ShelfDecorPlacement[]) => {
+    const capped = next.slice(0, 3);
+    const decorIds = capped.map((p) => p.id);
+    if (shelfKey === 'default' || shelfKey === 'general') {
+      updateShelfStyle({ defaultDecor: decorIds, defaultDecorPlacements: capped });
+    } else {
+      void onUpdateCategoryDecor(shelfKey, decorIds, capped);
+    }
+  };
+
+  const handleMoveDecor = (
+    fromShelfKey: string,
+    decorIndex: number,
+    toShelfKey: string,
+    slot: number,
+  ) => {
+    const sourcePlacements = getPlacementsForShelf(fromShelfKey);
+    const moved = sourcePlacements[decorIndex];
+    if (!moved) return;
+
+    if (fromShelfKey === toShelfKey) {
+      const updated = sourcePlacements.map((item, idx) =>
+        idx === decorIndex ? { ...item, slot } : item,
+      );
+      savePlacementsForShelf(fromShelfKey, updated);
+      return;
+    }
+
+    const nextSource = sourcePlacements.filter((_, idx) => idx !== decorIndex);
+    const destPlacements = getPlacementsForShelf(toShelfKey);
+    const nextDest = [...destPlacements, { id: moved.id, slot }].slice(-3);
+    savePlacementsForShelf(fromShelfKey, nextSource);
+    savePlacementsForShelf(toShelfKey, nextDest);
+  };
+
+  const handleDelete = async (book: BookRecord) => {
+    await onDeleteBook(book);
+    showNotice('info', `Removed “${book.title}”.`);
+  };
+
+  const headingLabel =
+    filter === 'all' ? 'All Books' : filter === 'reading' ? 'Currently Reading' : 'Finished Books';
+
+  const activeDecor = customizingTarget.category
+    ? customizingTarget.category.decor
+    : shelfStyle.defaultDecor;
+
+  const handleChangeDecor = (decor: ShelfDecorId[]) => {
+    const currentPlacements = customizingTarget.category
+      ? getPlacementsForShelf(customizingTarget.category.id)
+      : getPlacementsForShelf('default');
+    const nextPlacements: ShelfDecorPlacement[] = decor.map((id) => {
+      const match = currentPlacements.find((p) => p.id === id);
+      return { id, slot: match?.slot ?? 999 };
+    });
+
+    if (customizingTarget.category) {
+      void onUpdateCategoryDecor(customizingTarget.category.id, decor, nextPlacements);
+      setCustomizingTarget((prev) =>
+        prev.category
+          ? { ...prev, category: { ...prev.category, decor, decorPlacements: nextPlacements } }
+          : prev,
+      );
+    } else {
+      updateShelfStyle({ defaultDecor: decor, defaultDecorPlacements: nextPlacements });
+    }
+  };
+
+  return (
+    <div
+      className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--ink)]"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) {
+          setIsDragging(false);
+          return;
+        }
+        handleDrop(e);
+      }}
+    >
+      {/* Hidden File Inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <input
+        ref={backupInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={handleImportBackup}
+      />
+
+      {/* Minimal Single-Row Header */}
+      <header className="border-b border-[var(--border)] bg-[var(--paper)] px-4 py-3 md:px-7">
+        <div className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-3 md:gap-5">
+          <span className="font-brand text-[28px] leading-none tracking-[0.01em] text-[var(--ink)] md:text-[36px]">
+            Bookley
+          </span>
+
+          {/* Desktop Center Search + Filter Tabs */}
+          <div className="hidden items-center gap-5 md:flex">
+            <label className="flex w-[220px] items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
+              <MagnifyingGlass size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search shelf..."
+                aria-label="Search shelf"
+                className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+              />
+            </label>
+
+            <div role="tablist" aria-label="Filter books" className="flex items-center gap-4">
+              {(['all', 'reading', 'finished'] as const).map((tab) => {
+                const isActive = filter === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setFilter(tab)}
+                    className={`border-b-2 py-1.5 text-[14px] capitalize transition-colors ${
+                      isActive
+                        ? 'border-[var(--primary)] font-semibold text-[var(--ink)]'
+                        : 'border-transparent font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                );
+              })}
+            </div>
+
+            {categories.length > 0 && (
+              <select
+                value={selectedCategoryFilter}
+                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                aria-label="Filter by shelf"
+                className="rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--ink-secondary)] focus:border-[var(--primary)] focus:outline-none"
+              >
+                <option value="all">All Shelves</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                {hasUncategorizedBooks && <option value="general">General</option>}
+              </select>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Library view mode"
+              className="inline-flex overflow-hidden rounded-[7px] border border-[var(--border)] bg-[var(--canvas)]"
+            >
+              <button
+                type="button"
+                aria-label="Standing Bookshelf view"
+                aria-pressed={viewMode === 'shelf'}
+                onClick={() => changeViewMode('shelf')}
+                className={`inline-flex h-[38px] w-[38px] items-center justify-center transition-colors ${
+                  viewMode === 'shelf'
+                    ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <Books size={18} />
+              </button>
+              <button
+                type="button"
+                aria-label="Cover Grid view"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => changeViewMode('grid')}
+                className={`inline-flex h-[38px] w-[38px] items-center justify-center transition-colors ${
+                  viewMode === 'grid'
+                    ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <SquaresFour size={18} />
+              </button>
+            </div>
+
+            {viewMode === 'shelf' && (
+              <button
+                type="button"
+                onClick={() => setCustomizingTarget({ open: true, category: null })}
+                title="Customize shelf"
+                aria-label="Customize shelf"
+                className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+              >
+                <PaintBrush size={19} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowNewShelf(true)}
+              title="New shelf category"
+              aria-label="New shelf category"
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+            >
+              <FolderSimplePlus size={19} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+            >
+              {theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              title="Export backup"
+              aria-label="Export backup"
+              className="hidden h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:inline-flex"
+            >
+              <Export size={19} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => backupInputRef.current?.click()}
+              title="Import notes or backup"
+              aria-label="Import notes or backup"
+              className="hidden h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:inline-flex"
+            >
+              <UploadSimple size={19} />
+            </button>
+
+            <button
+              type="button"
+              disabled={isImporting}
+              onClick={() => fileInputRef.current?.click()}
+              className="ml-1 inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3.5 py-2 text-[13.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)] disabled:opacity-60"
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">{isImporting ? 'Adding...' : 'Add PDF'}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Compact Search + Filter Row */}
+      <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 pt-2.5 md:hidden">
+        <label className="mb-2 flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
+          <MagnifyingGlass size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search shelf..."
+            aria-label="Search shelf"
+            className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+          />
+        </label>
+        <div role="tablist" aria-label="Filter books" className="flex items-center gap-5">
+          {(['all', 'reading', 'finished'] as const).map((tab) => {
+            const isActive = filter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setFilter(tab)}
+                className={`border-b-2 pb-2 text-[13.5px] capitalize transition-colors ${
+                  isActive
+                    ? 'border-[var(--primary)] font-semibold text-[var(--ink)]'
+                    : 'border-transparent font-medium text-[var(--ink-muted)]'
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-col px-4 py-7 md:px-8 md:py-8">
+        {books.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center">
+            <EmptyState
+              illustration={emptyLibrarySvg}
+              illustrationAlt="Quiet empty bookshelf illustration"
+              title="Your shelf is quiet"
+              description="Drop a PDF anywhere or choose a book from your device to begin reading."
+              actionLabel="Add PDF"
+              actionIcon={<Plus size={16} aria-hidden="true" />}
+              onAction={() => fileInputRef.current?.click()}
+            />
+          </div>
+        ) : filteredBooks.length === 0 && visibleCategories.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center">
+            <EmptyState
+              illustration={emptySearchSvg}
+              illustrationAlt="No matching books illustration"
+              title="Nothing matches that title"
+              description="Try a different word or clear your search to see your full shelf."
+              actionLabel="Clear Search"
+              actionIcon={<X size={16} aria-hidden="true" />}
+              onAction={() => {
+                setSearchQuery('');
+                setFilter('all');
+                setSelectedCategoryFilter('all');
+              }}
+            />
+          </div>
+        ) : (
+          <section>
+            <div className="mb-5 flex items-baseline justify-between gap-4">
+              <h1 className="font-display text-[length:var(--text-xl)] font-semibold tracking-[-0.015em]">
+                {headingLabel}
+              </h1>
+              <span className="text-[13px] text-[var(--ink-muted)]">
+                {filteredBooks.length} {filteredBooks.length === 1 ? 'book' : 'books'}
+                {viewMode === 'shelf' ? ' · click to turn · drag books & props' : ''}
+              </span>
+            </div>
+
+            {viewMode === 'shelf' ? (
+              <StandingBookshelf
+                books={filteredBooks}
+                categories={categories.length === 0 ? [] : visibleCategories}
+                shelfStyle={shelfStyle}
+                isDark={theme === 'dark'}
+                showGeneralWhenFiltered={showGeneralShelf}
+                onOpenBook={onOpenBook}
+                onRenameBook={openRename}
+                onSetShelf={handleSetShelf}
+                onMoveToCategory={handleMoveToCategory}
+                onReorderBook={handleReorderBook}
+                onMoveDecor={handleMoveDecor}
+                onExportNotes={handleExportBookNotes}
+                onDeleteBook={handleDelete}
+                onCustomizeCategory={(category) => setCustomizingTarget({ open: true, category })}
+                onDeleteCategory={handleDeleteCategory}
+              />
+            ) : (
+              <CoverGrid
+                books={filteredBooks}
+                categories={categories}
+                onOpenBook={onOpenBook}
+                onRenameBook={openRename}
+                onSetShelf={handleSetShelf}
+                onMoveToCategory={handleMoveToCategory}
+                onExportNotes={handleExportBookNotes}
+                onDeleteBook={handleDelete}
+              />
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* Drag-and-drop overlay */}
+      {isDragging && (
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[var(--canvas)]/90 p-6">
+          <div className="rounded-[10px] border-2 border-dashed border-[var(--primary)] bg-[var(--paper)] px-10 py-8 text-center">
+            <p className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              Drop PDF to add to your shelf
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* New Shelf Category Modal */}
+      {showNewShelf && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setShowNewShelf(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCreateShelf();
+            }}
+            className="w-full max-w-[380px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              New shelf
+            </h2>
+            <p className="mt-1 text-[13.5px] text-[var(--ink-muted)]">
+              Group books under a category like Coding, Design, or Fiction.
+            </p>
+            <input
+              type="text"
+              autoFocus
+              required
+              value={newShelfName}
+              onChange={(e) => setNewShelfName(e.target.value)}
+              placeholder="Shelf name"
+              className="mt-4 w-full rounded-[7px] border border-[var(--border-strong)] bg-[var(--canvas)] px-3.5 py-2.5 text-[14.5px] text-[var(--ink)]"
+            />
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowNewShelf(false)}
+                className="px-3 py-2 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-[7px] bg-[var(--primary)] px-4 py-2 text-[14px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+              >
+                Create Shelf
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Customize Shelf Modal */}
+      {customizingTarget.open && (
+        <ShelfCustomizeModal
+          title={
+            customizingTarget.category
+              ? `Customize “${customizingTarget.category.name}”`
+              : 'Customize Shelves'
+          }
+          categoryName={customizingTarget.category?.name}
+          shelfStyle={shelfStyle}
+          selectedDecor={activeDecor}
+          onRenameCategory={
+            customizingTarget.category
+              ? (name) => void handleRenameCategory(customizingTarget.category!.id, name)
+              : undefined
+          }
+          onChangeStyle={updateShelfStyle}
+          onChangeDecor={handleChangeDecor}
+          onClose={() => setCustomizingTarget({ open: false, category: null })}
+        />
+      )}
+
+      {/* Rename Modal */}
+      {editingBook && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSaveRename();
+            }}
+            className="w-full max-w-[400px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              Rename book
+            </h2>
+            <label className="mt-4 block text-[13px] font-medium text-[var(--ink-secondary)]">
+              Title
+              <input
+                type="text"
+                autoFocus
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="mt-1.5 w-full rounded-[7px] border border-[var(--border-strong)] bg-[var(--canvas)] px-3.5 py-2 text-[14.5px] text-[var(--ink)]"
+              />
+            </label>
+            <label className="mt-3 block text-[13px] font-medium text-[var(--ink-secondary)]">
+              Author
+              <input
+                type="text"
+                value={editAuthor}
+                onChange={(e) => setEditAuthor(e.target.value)}
+                placeholder="Optional"
+                className="mt-1.5 w-full rounded-[7px] border border-[var(--border-strong)] bg-[var(--canvas)] px-3.5 py-2 text-[14.5px] text-[var(--ink)]"
+              />
+            </label>
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setEditingBook(null)}
+                className="px-3 py-2 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-[7px] bg-[var(--primary)] px-4 py-2 text-[14px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Session-Only Password Prompt for Locked PDFs */}
+      {pendingPasswordFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleIngest([pendingPasswordFile.file], passwordInput);
+            }}
+            className="w-full max-w-[380px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              This book is locked
+            </h2>
+            <p className="mt-1.5 text-[14px] text-[var(--ink-muted)]">
+              Enter the password for “{pendingPasswordFile.file.name}”. It is kept only for this
+              session.
+            </p>
+            <input
+              type="password"
+              autoFocus
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder="PDF password"
+              className="mt-4 w-full rounded-[7px] border border-[var(--border-strong)] bg-[var(--canvas)] px-3.5 py-2.5 text-[14.5px] text-[var(--ink)]"
+            />
+            {pendingPasswordFile.incorrect && (
+              <p className="mt-2 flex items-center gap-1.5 text-[13px] font-medium text-[var(--error)]">
+                <WarningCircle size={16} aria-hidden="true" />
+                <span>Incorrect password. Please try again.</span>
+              </p>
+            )}
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingPasswordFile(null);
+                  setPasswordInput('');
+                }}
+                className="px-3 py-2 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-[7px] bg-[var(--primary)] px-4 py-2 text-[14px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+              >
+                Unlock
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quiet Status Notice */}
+      {notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-4 py-2.5 text-[13.5px] font-medium text-[var(--ink)] shadow-[var(--shadow-soft)]"
+        >
+          {notice.tone === 'success' && (
+            <CheckCircle size={16} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+          )}
+          {notice.tone === 'error' && (
+            <WarningCircle size={16} className="shrink-0 text-[var(--error)]" aria-hidden="true" />
+          )}
+          {notice.tone === 'info' && (
+            <Info size={16} className="shrink-0 text-[var(--info)]" aria-hidden="true" />
+          )}
+          <span>{notice.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}
