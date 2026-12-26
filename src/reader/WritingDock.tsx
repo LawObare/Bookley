@@ -10,8 +10,10 @@ import {
   ScribbleLoop,
 } from '@phosphor-icons/react';
 import {
+  ERASER_SIZES,
   FOUNTAIN_INKS,
   HIGHLIGHTER_TINTS,
+  type EraserSize,
   type HighlighterGroup,
   type MarkupSubtool,
   type ReaderTool,
@@ -22,12 +24,14 @@ interface WritingDockProps {
   markupSubtool: MarkupSubtool;
   activeInkColor: string;
   activeHighlightColor: string;
+  eraserSize: EraserSize;
   canUndo: boolean;
   canRedo: boolean;
   onSelectTool: (tool: ReaderTool) => void;
   onSelectMarkupSubtool: (sub: MarkupSubtool) => void;
   onSelectInkColor: (color: string) => void;
   onSelectHighlightColor: (color: string) => void;
+  onSelectEraserSize: (size: EraserSize) => void;
   onUndo: () => void;
   onRedo: () => void;
 }
@@ -52,17 +56,20 @@ export function WritingDock({
   markupSubtool,
   activeInkColor,
   activeHighlightColor,
+  eraserSize,
   canUndo,
   canRedo,
   onSelectTool,
   onSelectMarkupSubtool,
   onSelectInkColor,
   onSelectHighlightColor,
+  onSelectEraserSize,
   onUndo,
   onRedo,
 }: WritingDockProps) {
   const showInkSwatches = activeTool === 'note' || activeTool === 'markup' || activeTool === 'pen';
   const showHighlightSwatches = activeTool === 'highlight';
+  const showEraserSizes = activeTool === 'eraser';
 
   const [highlightGroup, setHighlightGroup] = useState<HighlighterGroup>(() => {
     const match = HIGHLIGHTER_TINTS.find(
@@ -83,7 +90,7 @@ export function WritingDock({
   return (
     <div className="pointer-events-auto flex flex-col items-center gap-1.5">
       {/* Contextual sub-bar (only visible for active writing tools) */}
-      {(activeTool === 'markup' || showInkSwatches || showHighlightSwatches) && (
+      {(activeTool === 'markup' || showInkSwatches || showHighlightSwatches || showEraserSizes) && (
         <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 shadow-[var(--shadow-soft)]">
           {activeTool === 'markup' && (
             <div className="flex items-center gap-1 border-r border-[var(--border)] pr-2.5">
@@ -175,6 +182,44 @@ export function WritingDock({
                     }`}
                     style={{ backgroundColor: ink.color }}
                   />
+                );
+              })}
+            </div>
+          )}
+
+          {showEraserSizes && (
+            <div className="flex items-center gap-1.5" role="group" aria-label="Eraser size">
+              <span className="pr-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
+                Drag to erase
+              </span>
+              {ERASER_SIZES.map((sz) => {
+                const isActive = eraserSize === sz.id;
+                const dotPx = sz.id === 'S' ? 8 : sz.id === 'M' ? 12 : 16;
+                return (
+                  <button
+                    key={sz.id}
+                    type="button"
+                    title={`${sz.label} eraser`}
+                    aria-label={`${sz.label} eraser`}
+                    aria-pressed={isActive}
+                    onClick={() => onSelectEraserSize(sz.id)}
+                    className={`inline-flex h-[28px] items-center gap-1.5 rounded-[5px] px-2 text-[11.5px] font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                        : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block rounded-full border ${
+                        isActive
+                          ? 'border-[var(--primary)] bg-[var(--paper)]'
+                          : 'border-[var(--ink-muted)] bg-[var(--canvas)]'
+                      }`}
+                      style={{ width: dotPx, height: dotPx }}
+                    />
+                    <span>{sz.id}</span>
+                  </button>
                 );
               })}
             </div>
