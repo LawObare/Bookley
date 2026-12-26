@@ -1,21 +1,38 @@
 import type { ShelfDecorId, ShelfWoodFinish } from '@/db/schema';
+import amphoraSvg from '@/assets/decor/amphora.svg';
+import bambooSvg from '@/assets/decor/bamboo.svg';
 import bonsaiSvg from '@/assets/decor/bonsai.svg';
 import cactusSvg from '@/assets/decor/cactus.svg';
 import cameraSvg from '@/assets/decor/camera.svg';
 import candleSvg from '@/assets/decor/candle.svg';
 import clockSvg from '@/assets/decor/clock.svg';
+import compassSvg from '@/assets/decor/compass.svg';
 import crystalSvg from '@/assets/decor/crystal.svg';
+import deskLampSvg from '@/assets/decor/desk-lamp.svg';
 import fernSvg from '@/assets/decor/fern.svg';
+import framedArtSvg from '@/assets/decor/framed-art.svg';
+import glassesSvg from '@/assets/decor/glasses.svg';
 import globeSvg from '@/assets/decor/globe.svg';
 import hourglassSvg from '@/assets/decor/hourglass.svg';
 import inkwellSvg from '@/assets/decor/inkwell.svg';
 import lampSvg from '@/assets/decor/lamp.svg';
+import lanternSvg from '@/assets/decor/lantern.svg';
+import mantelClockSvg from '@/assets/decor/mantel-clock.svg';
+import microscopeSvg from '@/assets/decor/microscope.svg';
+import moaiSvg from '@/assets/decor/moai.svg';
 import mugSvg from '@/assets/decor/mug.svg';
+import nestingDollSvg from '@/assets/decor/nesting-doll.svg';
 import pothosSvg from '@/assets/decor/pothos.svg';
 import radioSvg from '@/assets/decor/radio.svg';
+import sailboatSvg from '@/assets/decor/sailboat.svg';
 import snakePlantSvg from '@/assets/decor/snake-plant.svg';
+import sproutPotSvg from '@/assets/decor/sprout-pot.svg';
 import teapotSvg from '@/assets/decor/teapot.svg';
+import teddySvg from '@/assets/decor/teddy.svg';
 import telescopeSvg from '@/assets/decor/telescope.svg';
+import trophySvg from '@/assets/decor/trophy.svg';
+
+export const MAX_DECOR_PER_SHELF = 5;
 
 export interface ShelfWoodTheme {
   id: ShelfWoodFinish;
@@ -99,69 +116,114 @@ export const SHELF_WOOD_THEMES: Record<ShelfWoodFinish, ShelfWoodTheme> = {
   },
 };
 
+export type ShelfDecorGroup = 'Plants' | 'Desk & Study' | 'Curios & Collectibles';
+
 export interface ShelfDecorMeta {
   id: ShelfDecorId;
   label: string;
-  group: 'Plants' | 'Reading Objects';
+  group: ShelfDecorGroup;
 }
 
 export const SHELF_DECOR_CATALOG: ShelfDecorMeta[] = [
+  // Plants (8)
   { id: 'snake-plant', label: 'Snake Plant', group: 'Plants' },
   { id: 'pothos', label: 'Leafy Houseplant', group: 'Plants' },
   { id: 'fern', label: 'Potted Fern', group: 'Plants' },
   { id: 'cactus', label: 'Mini Cactus', group: 'Plants' },
   { id: 'bonsai', label: 'Bonsai Tree', group: 'Plants' },
-  { id: 'mug', label: 'Steaming Mug', group: 'Reading Objects' },
-  { id: 'teapot', label: 'Ceramic Teapot', group: 'Reading Objects' },
-  { id: 'lamp', label: 'Vintage Lamp', group: 'Reading Objects' },
-  { id: 'globe', label: 'Mini Globe', group: 'Reading Objects' },
-  { id: 'hourglass', label: 'Hourglass', group: 'Reading Objects' },
-  { id: 'candle', label: 'Scented Candle', group: 'Reading Objects' },
-  { id: 'inkwell', label: 'Pen & Inkwell', group: 'Reading Objects' },
-  { id: 'radio', label: 'Vintage Radio', group: 'Reading Objects' },
-  { id: 'camera', label: 'Retro Camera', group: 'Reading Objects' },
-  { id: 'clock', label: 'Alarm Clock', group: 'Reading Objects' },
-  { id: 'telescope', label: 'Mini Telescope', group: 'Reading Objects' },
-  { id: 'crystal', label: 'Crystal Ball', group: 'Reading Objects' },
+  { id: 'sprout-pot', label: 'Mini Sprout', group: 'Plants' },
+  { id: 'bamboo', label: 'Lucky Bamboo', group: 'Plants' },
+  { id: 'amphora', label: 'Terracotta Vase', group: 'Plants' },
+  // Desk & Study (12)
+  { id: 'mug', label: 'Steaming Mug', group: 'Desk & Study' },
+  { id: 'teapot', label: 'Ceramic Teapot', group: 'Desk & Study' },
+  { id: 'lamp', label: 'Vintage Lamp', group: 'Desk & Study' },
+  { id: 'desk-lamp', label: 'Reading Lamp', group: 'Desk & Study' },
+  { id: 'globe', label: 'Mini Globe', group: 'Desk & Study' },
+  { id: 'hourglass', label: 'Hourglass', group: 'Desk & Study' },
+  { id: 'candle', label: 'Scented Candle', group: 'Desk & Study' },
+  { id: 'inkwell', label: 'Pen & Inkwell', group: 'Desk & Study' },
+  { id: 'clock', label: 'Alarm Clock', group: 'Desk & Study' },
+  { id: 'mantel-clock', label: 'Mantel Clock', group: 'Desk & Study' },
+  { id: 'microscope', label: 'Microscope', group: 'Desk & Study' },
+  { id: 'glasses', label: 'Reading Glasses', group: 'Desk & Study' },
+  // Curios & Collectibles (12)
+  { id: 'radio', label: 'Vintage Radio', group: 'Curios & Collectibles' },
+  { id: 'camera', label: 'Retro Camera', group: 'Curios & Collectibles' },
+  { id: 'telescope', label: 'Mini Telescope', group: 'Curios & Collectibles' },
+  { id: 'crystal', label: 'Crystal Ball', group: 'Curios & Collectibles' },
+  { id: 'lantern', label: 'Paper Lantern', group: 'Curios & Collectibles' },
+  { id: 'trophy', label: 'Reading Trophy', group: 'Curios & Collectibles' },
+  { id: 'framed-art', label: 'Framed Art', group: 'Curios & Collectibles' },
+  { id: 'teddy', label: 'Cozy Bear', group: 'Curios & Collectibles' },
+  { id: 'moai', label: 'Stone Statue', group: 'Curios & Collectibles' },
+  { id: 'nesting-doll', label: 'Nesting Doll', group: 'Curios & Collectibles' },
+  { id: 'sailboat', label: 'Model Sailboat', group: 'Curios & Collectibles' },
+  { id: 'compass', label: 'Brass Compass', group: 'Curios & Collectibles' },
 ];
 
 const SHELF_DECOR_SPECS: Record<
   ShelfDecorId,
   { src: string; widthPx: number; heightPx: number }
 > = {
-  'snake-plant': { src: snakePlantSvg, widthPx: 56, heightPx: 68 },
-  pothos: { src: pothosSvg, widthPx: 58, heightPx: 68 },
-  fern: { src: fernSvg, widthPx: 58, heightPx: 66 },
-  cactus: { src: cactusSvg, widthPx: 48, heightPx: 66 },
-  bonsai: { src: bonsaiSvg, widthPx: 66, heightPx: 68 },
-  mug: { src: mugSvg, widthPx: 48, heightPx: 50 },
-  teapot: { src: teapotSvg, widthPx: 56, heightPx: 50 },
-  lamp: { src: lampSvg, widthPx: 52, heightPx: 68 },
-  globe: { src: globeSvg, widthPx: 52, heightPx: 64 },
-  hourglass: { src: hourglassSvg, widthPx: 44, heightPx: 56 },
-  candle: { src: candleSvg, widthPx: 44, heightPx: 56 },
-  inkwell: { src: inkwellSvg, widthPx: 48, heightPx: 54 },
-  radio: { src: radioSvg, widthPx: 58, heightPx: 54 },
-  camera: { src: cameraSvg, widthPx: 54, heightPx: 46 },
-  clock: { src: clockSvg, widthPx: 48, heightPx: 54 },
-  telescope: { src: telescopeSvg, widthPx: 56, heightPx: 62 },
-  crystal: { src: crystalSvg, widthPx: 48, heightPx: 54 },
+  // Tall statement pieces (92–116px)
+  lamp: { src: lampSvg, widthPx: 82, heightPx: 116 },
+  moai: { src: moaiSvg, widthPx: 68, heightPx: 106 },
+  bamboo: { src: bambooSvg, widthPx: 56, heightPx: 104 },
+  amphora: { src: amphoraSvg, widthPx: 66, heightPx: 98 },
+  microscope: { src: microscopeSvg, widthPx: 74, heightPx: 98 },
+  telescope: { src: telescopeSvg, widthPx: 82, heightPx: 96 },
+  'snake-plant': { src: snakePlantSvg, widthPx: 74, heightPx: 94 },
+  'desk-lamp': { src: deskLampSvg, widthPx: 76, heightPx: 94 },
+  trophy: { src: trophySvg, widthPx: 72, heightPx: 94 },
+  globe: { src: globeSvg, widthPx: 76, heightPx: 92 },
+  // Medium / wide shelf pieces (66–90px)
+  bonsai: { src: bonsaiSvg, widthPx: 96, heightPx: 90 },
+  pothos: { src: pothosSvg, widthPx: 72, heightPx: 86 },
+  fern: { src: fernSvg, widthPx: 84, heightPx: 82 },
+  radio: { src: radioSvg, widthPx: 92, heightPx: 80 },
+  'framed-art': { src: framedArtSvg, widthPx: 78, heightPx: 78 },
+  teddy: { src: teddySvg, widthPx: 68, heightPx: 78 },
+  sailboat: { src: sailboatSvg, widthPx: 78, heightPx: 76 },
+  lantern: { src: lanternSvg, widthPx: 54, heightPx: 74 },
+  'mantel-clock': { src: mantelClockSvg, widthPx: 86, heightPx: 66 },
+  hourglass: { src: hourglassSvg, widthPx: 46, heightPx: 66 },
+  // Petite & tiny trinkets (28–58px)
+  'nesting-doll': { src: nestingDollSvg, widthPx: 44, heightPx: 58 },
+  crystal: { src: crystalSvg, widthPx: 50, heightPx: 58 },
+  teapot: { src: teapotSvg, widthPx: 64, heightPx: 56 },
+  inkwell: { src: inkwellSvg, widthPx: 46, heightPx: 52 },
+  candle: { src: candleSvg, widthPx: 36, heightPx: 50 },
+  cactus: { src: cactusSvg, widthPx: 36, heightPx: 48 },
+  clock: { src: clockSvg, widthPx: 42, heightPx: 48 },
+  mug: { src: mugSvg, widthPx: 44, heightPx: 48 },
+  'sprout-pot': { src: sproutPotSvg, widthPx: 38, heightPx: 46 },
+  camera: { src: cameraSvg, widthPx: 52, heightPx: 44 },
+  compass: { src: compassSvg, widthPx: 36, heightPx: 38 },
+  glasses: { src: glassesSvg, widthPx: 50, heightPx: 28 },
 };
 
 export function isShelfDecorId(id: string): id is ShelfDecorId {
   return Object.prototype.hasOwnProperty.call(SHELF_DECOR_SPECS, id);
 }
 
-export function ShelfDecorItem({ id }: { id: ShelfDecorId }) {
+export function ShelfDecorItem({ id, compact = false }: { id: ShelfDecorId; compact?: boolean }) {
   const spec = SHELF_DECOR_SPECS[id];
   if (!spec) return null;
+  // Compact mode preserves relative tall-vs-petite scale inside the picker modal without clipping
+  const scale = compact
+    ? Math.min(0.62, 56 / Math.max(spec.heightPx, 1), 72 / Math.max(spec.widthPx, 1))
+    : 1;
   return (
     <img
       src={spec.src}
       alt=""
       aria-hidden="true"
       draggable={false}
-      style={{ width: spec.widthPx, height: spec.heightPx }}
+      style={{
+        width: Math.round(spec.widthPx * scale),
+        height: Math.round(spec.heightPx * scale),
+      }}
       className="pointer-events-none shrink-0 select-none self-end object-contain object-bottom -mb-[1px]"
     />
   );
