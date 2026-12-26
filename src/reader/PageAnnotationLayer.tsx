@@ -77,13 +77,22 @@ export function PageAnnotationLayer({
   const [noteCursor, setNoteCursor] = useState<{ x: number; y: number } | null>(null);
   const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
   const [isErasing, setIsErasing] = useState(false);
+  const [isHoverHit, setIsHoverHit] = useState(false);
   const [eraserTrail, setEraserTrail] = useState<Array<{ x: number; y: number }>>([]);
   const [erasePreview, setErasePreview] = useState<AnnotationRecord[] | null>(null);
+  const isErasingRef = useRef(false);
   const erasePreviewRef = useRef<AnnotationRecord[] | null>(null);
   const eraseChangedRef = useRef(false);
   const pendingEraseCommitRef = useRef(false);
   const lastErasePtRef = useRef<{ x: number; y: number } | null>(null);
   const noteRectsRef = useRef<Map<string, PixelRect>>(new Map());
+  const hoverCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trailClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverHitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onApplyPageAnnotationsRef = useRef(onApplyPageAnnotations);
+  onApplyPageAnnotationsRef.current = onApplyPageAnnotations;
+  const pageNumberRef = useRef(pageNumber);
+  pageNumberRef.current = pageNumber;
   const draggingNoteRef = useRef<{
     id: string;
     startX: number;
@@ -99,6 +108,41 @@ export function PageAnnotationLayer({
   const setDraft = useCallback((value: string) => {
     draftTextRef.current = value;
     setDraftNoteText(value);
+  }, []);
+
+  const measureNoteRects = useCallback(() => {
+    const measuredNotes = new Map<string, PixelRect>();
+    const layer = layerRef.current;
+    if (layer) {
+      const layerRect = layer.getBoundingClientRect();
+      layer.querySelectorAll<HTMLElement>('[data-note-id]').forEach((el) => {
+        const noteId = el.dataset.noteId;
+        if (!noteId) return;
+        const r = el.getBoundingClientRect();
+        measuredNotes.set(noteId, {
+          x: r.left - layerRect.left,
+          y: r.top - layerRect.top,
+          width: r.width,
+          height: r.height,
+        });
+      });
+    }
+    noteRectsRef.current = measuredNotes;
+  }, []);
+
+  const flushPendingErase = useCallback(() => {
+    if (hoverCommitTimerRef.current !== null) {
+      clearTimeout(hoverCommitTimerRef.current);
+      hoverCommitTimerRef.current = null;
+    }
+    if (eraseChangedRef.current && erasePreviewRef.current && onApplyPageAnnotationsRef.current) {
+      pendingEraseCommitRef.current = true;
+      eraseChangedRef.current = false;
+      onApplyPageAnnotationsRef.current(pageNumberRef.current, erasePreviewRef.current);
+    } else if (!isErasingRef.current && !pendingEraseCommitRef.current) {
+      erasePreviewRef.current = null;
+      setErasePreview(null);
+    }
   }, []);
 
   const commitAndCloseSelectedNote = useCallback(() => {
@@ -136,24 +180,57 @@ export function PageAnnotationLayer({
       setNoteCursor(null);
     }
     if (activeTool !== 'eraser') {
+      flushPendingErase();
+      if (trailClearTimerRef.current !== null) {
+        clearTimeout(trailClearTimerRef.current);
+        trailClearTimerRef.current = null;
+      }
+      if (hoverHitTimerRef.current !== null) {
+        clearTimeout(hoverHitTimerRef.current);
+        hoverHitTimerRef.current = null;
+      }
       setEraserCursor(null);
       setIsErasing(false);
+      isErasingRef.current = false;
+      setIsHoverHit(false);
       setEraserTrail([]);
+      lastErasePtRef.current = null;
       if (!pendingEraseCommitRef.current) {
         erasePreviewRef.current = null;
         setErasePreview(null);
       }
     }
-  }, [activeTool]);
+  }, [activeTool, flushPendingErase]);
 
   // Clear local erase preview once the committed Dexie snapshot arrives (no 1-frame flash)
+  // or when annotations update externally with no uncommitted hover erases pending.
   useEffect(() => {
     if (pendingEraseCommitRef.current) {
       pendingEraseCommitRef.current = false;
+      if (!eraseChangedRef.current && !isErasingRef.current) {
+        erasePreviewRef.current = null;
+        setErasePreview(null);
+      }
+    } else if (!eraseChangedRef.current && !isErasingRef.current && erasePreviewRef.current) {
       erasePreviewRef.current = null;
       setErasePreview(null);
     }
   }, [annotations]);
+
+  // Flush any pending debounced hover-erase commit and clear timers on unmount
+  useEffect(() => {
+    return () => {
+      flushPendingErase();
+      if (trailClearTimerRef.current !== null) {
+        clearTimeout(trailClearTimerRef.current);
+        trailClearTimerRef.current = null;
+      }
+      if (hoverHitTimerRef.current !== null) {
+        clearTimeout(hoverHitTimerRef.current);
+        hoverHitTimerRef.current = null;
+      }
+    };
+  }, [flushPendingErase]);
 
   // Compute viewport-clamped coordinates for the portaled note editor box
   useLayoutEffect(() => {
@@ -277,34 +354,23 @@ export function PageAnnotationLayer({
       const pt = toLocalPixelPoint(event);
       if (!pt) return;
 
-      // Measure rendered note bounding boxes once at drag start
-      const measuredNotes = new Map<string, PixelRect>();
-      const layer = layerRef.current;
-      if (layer) {
-        const layerRect = layer.getBoundingClientRect();
-        layer.querySelectorAll<HTMLElement>('[data-note-id]').forEach((el) => {
-          const noteId = el.dataset.noteId;
-          if (!noteId) return;
-          const r = el.getBoundingClientRect();
-          measuredNotes.set(noteId, {
-            x: r.left - layerRect.left,
-            y: r.top - layerRect.top,
-            width: r.width,
-            height: r.height,
-          });
-        });
+      if (hoverCommitTimerRef.current !== null) {
+        clearTimeout(hoverCommitTimerRef.current);
+        hoverCommitTimerRef.current = null;
       }
-      noteRectsRef.current = measuredNotes;
+      if (!erasePreviewRef.current) {
+        measureNoteRects();
+        erasePreviewRef.current = annotations;
+      }
 
       setEraserCursor(pt);
       setIsErasing(true);
+      isErasingRef.current = true;
       setEraserTrail([pt]);
       lastErasePtRef.current = pt;
-      erasePreviewRef.current = annotations;
-      eraseChangedRef.current = false;
 
       const res = applyEraserSegment(
-        annotations,
+        erasePreviewRef.current,
         pt.x,
         pt.y,
         pt.x,
@@ -312,7 +378,7 @@ export function PageAnnotationLayer({
         eraserRadius,
         width,
         height,
-        measuredNotes,
+        noteRectsRef.current,
       );
       if (res.changed) {
         eraseChangedRef.current = true;
@@ -374,29 +440,65 @@ export function PageAnnotationLayer({
   const handleLayerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (activeTool === 'eraser') {
       const pt = toLocalPixelPoint(event);
-      if (pt) {
-        setEraserCursor(pt);
-        if (isErasing && lastErasePtRef.current && erasePreviewRef.current) {
-          event.preventDefault();
-          const prev = lastErasePtRef.current;
-          lastErasePtRef.current = pt;
-          setEraserTrail((trail) => [...trail.slice(-9), pt]);
-          const res = applyEraserSegment(
-            erasePreviewRef.current,
-            prev.x,
-            prev.y,
-            pt.x,
-            pt.y,
-            eraserRadius,
-            width,
-            height,
-            noteRectsRef.current,
-          );
-          if (res.changed) {
-            eraseChangedRef.current = true;
-            erasePreviewRef.current = res.next;
-            setErasePreview(res.next);
+      if (!pt) return;
+      setEraserCursor(pt);
+
+      const shouldErase = event.pointerType === 'mouse' || isErasingRef.current;
+      if (!shouldErase) return;
+
+      if (isErasingRef.current) {
+        event.preventDefault();
+      }
+      if (!erasePreviewRef.current) {
+        measureNoteRects();
+        erasePreviewRef.current = annotations;
+      }
+
+      const prev = lastErasePtRef.current ?? pt;
+      lastErasePtRef.current = pt;
+      setEraserTrail((trail) => [...trail.slice(-8), pt]);
+
+      if (!isErasingRef.current) {
+        if (trailClearTimerRef.current !== null) {
+          clearTimeout(trailClearTimerRef.current);
+        }
+        trailClearTimerRef.current = setTimeout(() => {
+          trailClearTimerRef.current = null;
+          setEraserTrail([]);
+        }, 140);
+      }
+
+      const res = applyEraserSegment(
+        erasePreviewRef.current,
+        prev.x,
+        prev.y,
+        pt.x,
+        pt.y,
+        eraserRadius,
+        width,
+        height,
+        noteRectsRef.current,
+      );
+      if (res.changed) {
+        eraseChangedRef.current = true;
+        erasePreviewRef.current = res.next;
+        setErasePreview(res.next);
+        setIsHoverHit(true);
+        if (hoverHitTimerRef.current !== null) {
+          clearTimeout(hoverHitTimerRef.current);
+        }
+        hoverHitTimerRef.current = setTimeout(() => {
+          hoverHitTimerRef.current = null;
+          setIsHoverHit(false);
+        }, 180);
+
+        if (!isErasingRef.current) {
+          if (hoverCommitTimerRef.current !== null) {
+            clearTimeout(hoverCommitTimerRef.current);
           }
+          hoverCommitTimerRef.current = setTimeout(() => {
+            flushPendingErase();
+          }, 350);
         }
       }
       return;
@@ -427,7 +529,7 @@ export function PageAnnotationLayer({
   };
 
   const handleLayerPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (activeTool === 'eraser' && isErasing) {
+    if (activeTool === 'eraser' && isErasingRef.current) {
       event.stopPropagation();
       try {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -435,16 +537,11 @@ export function PageAnnotationLayer({
         // Ignore capture release error
       }
       setIsErasing(false);
+      isErasingRef.current = false;
+      setIsHoverHit(false);
       setEraserTrail([]);
       lastErasePtRef.current = null;
-      if (eraseChangedRef.current && erasePreviewRef.current && onApplyPageAnnotations) {
-        pendingEraseCommitRef.current = true;
-        onApplyPageAnnotations(pageNumber, erasePreviewRef.current);
-      } else {
-        erasePreviewRef.current = null;
-        setErasePreview(null);
-      }
-      eraseChangedRef.current = false;
+      flushPendingErase();
       if (event.pointerType !== 'mouse') {
         setEraserCursor(null);
       }
@@ -565,6 +662,7 @@ export function PageAnnotationLayer({
 
   const selectedPayload =
     selectedNote && selectedNote.payload.kind === 'note' ? selectedNote.payload : null;
+  const eraserPressed = isErasing || isHoverHit;
 
   return (
     <div
@@ -574,8 +672,22 @@ export function PageAnnotationLayer({
       onPointerUp={handleLayerPointerUp}
       onPointerCancel={handleLayerPointerUp}
       onPointerLeave={() => {
-        if (!isErasing) setEraserCursor(null);
         setNoteCursor(null);
+        if (!isErasingRef.current) {
+          if (trailClearTimerRef.current !== null) {
+            clearTimeout(trailClearTimerRef.current);
+            trailClearTimerRef.current = null;
+          }
+          if (hoverHitTimerRef.current !== null) {
+            clearTimeout(hoverHitTimerRef.current);
+            hoverHitTimerRef.current = null;
+          }
+          setEraserCursor(null);
+          setIsHoverHit(false);
+          setEraserTrail([]);
+          lastErasePtRef.current = null;
+          flushPendingErase();
+        }
       }}
       className={`absolute inset-0 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
       style={{ touchAction: activeTool === 'pen' || activeTool === 'eraser' ? 'none' : undefined }}
@@ -792,10 +904,10 @@ export function PageAnnotationLayer({
           })()
         : null}
 
-      {/* Tactile Rounded Eraser Ball & Soft Drag Trail */}
+      {/* Tactile Rounded Eraser Ball & Soft Hover/Drag Trail */}
       {activeTool === 'eraser' && (
         <>
-          {isErasing && eraserTrail.length >= 2 && width > 0 && height > 0 && (
+          {eraserTrail.length >= 2 && width > 0 && height > 0 && (
             <svg
               width={width}
               height={height}
@@ -824,13 +936,13 @@ export function PageAnnotationLayer({
                 top: eraserCursor.y,
                 width: eraserRadius * 2,
                 height: eraserRadius * 2,
-                transform: `translate(-50%, -50%) scale(${isErasing ? 0.92 : 1})`,
-                backgroundColor: isErasing
-                  ? 'rgba(252, 232, 240, 0.72)'
-                  : 'rgba(255, 250, 248, 0.65)',
-                border: isErasing ? '1.5px solid var(--primary)' : '1.5px solid var(--ink)',
-                boxShadow: isErasing
-                  ? '0 2px 8px rgba(190, 24, 93, 0.2), inset 0 1px 3px rgba(255, 255, 255, 0.85)'
+                transform: `translate(-50%, -50%) scale(${eraserPressed ? 0.92 : 1})`,
+                backgroundColor: eraserPressed
+                  ? 'rgba(252, 232, 240, 0.78)'
+                  : 'rgba(255, 245, 248, 0.68)',
+                border: '1.5px solid var(--primary)',
+                boxShadow: eraserPressed
+                  ? '0 2px 8px rgba(190, 24, 93, 0.22), inset 0 1px 3px rgba(255, 255, 255, 0.85)'
                   : '0 2px 8px rgba(35, 26, 29, 0.16), inset 0 1px 3px rgba(255, 255, 255, 0.85)',
               }}
             />
@@ -847,6 +959,8 @@ export function PageAnnotationLayer({
             {/* Invisible click-away backdrop that saves & closes cleanly */}
             <div
               aria-hidden="true"
+              data-note-editor="true"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={commitAndCloseSelectedNote}
               className="fixed inset-0 z-[55]"
             />
@@ -854,7 +968,9 @@ export function PageAnnotationLayer({
             <div
               ref={editorRef}
               role="dialog"
+              data-note-editor="true"
               aria-label="Edit note"
+              onPointerDown={(e) => e.stopPropagation()}
               style={{
                 position: 'fixed',
                 top: editorCoords.top,
