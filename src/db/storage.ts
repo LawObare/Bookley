@@ -7,14 +7,115 @@ export interface BinaryStorageDriver {
   deletePdf(bookId: string): Promise<void>;
 }
 
-const OPFS_DIR = 'books';
+const BOOKS_DIR = 'books';
+const BASE64_CHUNK_SIZE = 0x8000; // 32KB — safe against JS call stack limits on large PDFs
+
+export function arrayBufferToBase64(bytes: ArrayBuffer): string {
+  const view = new Uint8Array(bytes);
+  if (view.length === 0) return '';
+  const chunks: string[] = [];
+  for (let i = 0; i < view.length; i += BASE64_CHUNK_SIZE) {
+    const slice = view.subarray(i, i + BASE64_CHUNK_SIZE);
+    let binary = '';
+    for (let j = 0; j < slice.length; j += 1) {
+      binary += String.fromCharCode(slice[j]);
+    }
+    chunks.push(binary);
+  }
+  return btoa(chunks.join(''));
+}
+
+export function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  if (!base64) return new ArrayBuffer(0);
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out.buffer;
+}
+
+class TauriFsStorageDriver implements BinaryStorageDriver {
+  readonly kind: StorageKind = 'tauri';
+
+  private async getFs() {
+    return import('@tauri-apps/plugin-fs');
+  }
+
+  async savePdf(bookId: string, bytes: ArrayBuffer): Promise<void> {
+    const { mkdir, writeFile, BaseDirectory } = await this.getFs();
+    await mkdir(BOOKS_DIR, { baseDir: BaseDirectory.AppData, recursive: true });
+    await writeFile(`${BOOKS_DIR}/${bookId}.pdf`, new Uint8Array(bytes), {
+      baseDir: BaseDirectory.AppData,
+    });
+  }
+
+  async readPdf(bookId: string): Promise<ArrayBuffer> {
+    const { readFile, BaseDirectory } = await this.getFs();
+    const data = await readFile(`${BOOKS_DIR}/${bookId}.pdf`, {
+      baseDir: BaseDirectory.AppData,
+    });
+    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+  }
+
+  async deletePdf(bookId: string): Promise<void> {
+    const { remove, BaseDirectory } = await this.getFs();
+    try {
+      await remove(`${BOOKS_DIR}/${bookId}.pdf`, { baseDir: BaseDirectory.AppData });
+    } catch {
+      // Ignore missing file on delete
+    }
+  }
+}
+
+class CapacitorFsStorageDriver implements BinaryStorageDriver {
+  readonly kind: StorageKind = 'capacitor';
+
+  private async getFs() {
+    return import('@capacitor/filesystem');
+  }
+
+  async savePdf(bookId: string, bytes: ArrayBuffer): Promise<void> {
+    const { Filesystem, Directory } = await this.getFs();
+    await Filesystem.writeFile({
+      path: `${BOOKS_DIR}/${bookId}.pdf`,
+      data: arrayBufferToBase64(bytes),
+      directory: Directory.Data,
+      recursive: true,
+    });
+  }
+
+  async readPdf(bookId: string): Promise<ArrayBuffer> {
+    const { Filesystem, Directory } = await this.getFs();
+    const result = await Filesystem.readFile({
+      path: `${BOOKS_DIR}/${bookId}.pdf`,
+      directory: Directory.Data,
+    });
+    if (typeof result.data === 'string') {
+      return base64ToArrayBuffer(result.data);
+    }
+    return result.data.arrayBuffer();
+  }
+
+  async deletePdf(bookId: string): Promise<void> {
+    const { Filesystem, Directory } = await this.getFs();
+    try {
+      await Filesystem.deleteFile({
+        path: `${BOOKS_DIR}/${bookId}.pdf`,
+        directory: Directory.Data,
+      });
+    } catch {
+      // Ignore missing file on delete
+    }
+  }
+}
 
 class OpfsStorageDriver implements BinaryStorageDriver {
   readonly kind: StorageKind = 'opfs';
 
   private async getBooksDir(create: boolean): Promise<FileSystemDirectoryHandle> {
     const root = await navigator.storage.getDirectory();
-    return root.getDirectoryHandle(OPFS_DIR, { create });
+    return root.getDirectoryHandle(BOOKS_DIR, { create });
   }
 
   async savePdf(bookId: string, bytes: ArrayBuffer): Promise<void> {
@@ -64,7 +165,19 @@ class IdbStorageDriver implements BinaryStorageDriver {
   }
 }
 
-let cachedDriver: Promise<BinaryStorageDriver> | null = null;
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+async function isCapacitorNativeRuntime(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 async function probeOpfs(): Promise<boolean> {
   if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
@@ -83,31 +196,45 @@ async function probeOpfs(): Promise<boolean> {
   }
 }
 
+let cachedDriver: Promise<BinaryStorageDriver> | null = null;
+
 /**
- * Returns the best available binary PDF storage driver for the current platform.
- * Uses OPFS on desktop/mobile webviews when writable, falling back to IndexedDB.
- * Tauri FS and Capacitor Filesystem drivers plug in cleanly here in Phase 6.
+ * Selects the best binary PDF storage driver for the current platform:
+ * Tauri FS (desktop) -> Capacitor Filesystem (mobile) -> OPFS (browser) -> IndexedDB fallback.
  */
 export function getBinaryStorageDriver(): Promise<BinaryStorageDriver> {
   if (!cachedDriver) {
-    cachedDriver = probeOpfs().then((ok) => (ok ? new OpfsStorageDriver() : new IdbStorageDriver()));
+    cachedDriver = (async () => {
+      if (isTauriRuntime()) return new TauriFsStorageDriver();
+      if (await isCapacitorNativeRuntime()) return new CapacitorFsStorageDriver();
+      if (await probeOpfs()) return new OpfsStorageDriver();
+      return new IdbStorageDriver();
+    })();
   }
   return cachedDriver;
 }
 
-export async function readPdfBytes(bookId: string, storageKind: StorageKind): Promise<ArrayBuffer> {
-  if (storageKind === 'idb') {
-    return new IdbStorageDriver().readPdf(bookId);
+function driverForKind(storageKind: StorageKind): BinaryStorageDriver | null {
+  switch (storageKind) {
+    case 'tauri':
+      return new TauriFsStorageDriver();
+    case 'capacitor':
+      return new CapacitorFsStorageDriver();
+    case 'opfs':
+      return new OpfsStorageDriver();
+    case 'idb':
+      return new IdbStorageDriver();
+    default:
+      return null;
   }
-  const driver = await getBinaryStorageDriver();
+}
+
+export async function readPdfBytes(bookId: string, storageKind: StorageKind): Promise<ArrayBuffer> {
+  const driver = driverForKind(storageKind) ?? (await getBinaryStorageDriver());
   return driver.readPdf(bookId);
 }
 
 export async function deletePdfBytes(bookId: string, storageKind: StorageKind): Promise<void> {
-  if (storageKind === 'idb') {
-    await new IdbStorageDriver().deletePdf(bookId);
-    return;
-  }
-  const driver = await getBinaryStorageDriver();
+  const driver = driverForKind(storageKind) ?? (await getBinaryStorageDriver());
   await driver.deletePdf(bookId);
 }
