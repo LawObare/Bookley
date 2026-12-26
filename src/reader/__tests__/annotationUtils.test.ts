@@ -13,10 +13,12 @@ import {
   eraseInkPoints,
   FOUNTAIN_INKS,
   getHighlightOpacity,
+  getNoteFontFamily,
   getSvgPathFromStroke,
   HIGHLIGHTER_TINTS,
   mergeNearbyLineRects,
   normalizeDomRects,
+  NOTE_FONTS,
   NOTE_SIZES,
 } from '../annotationUtils';
 
@@ -194,6 +196,21 @@ describe('annotationUtils', () => {
     expect(computeScaledInkWidth(3.6, 600)).toBe(3.6);
     expect(computeScaledInkWidth(3.6, 1200)).toBe(7.2);
     expect(computeScaledInkWidth(3.6, 300)).toBe(1.8);
+  });
+
+  it('provides 6 handwriting styles with optical size balancing and brush fallback', () => {
+    expect(NOTE_FONTS.map((f) => f.id)).toEqual([
+      'brush',
+      'ballpoint',
+      'neat',
+      'margin',
+      'cursive',
+      'scrawl',
+    ]);
+    expect(getNoteFontFamily(undefined)).toBe("'Caveat Brush', cursive");
+    expect(getNoteFontFamily('cursive')).toBe("'Marck Script', cursive");
+    expect(computeScaledNoteFontPx('S', 600, 'scrawl')).toBe(18.6);
+    expect(computeScaledNoteFontPx('M', 600)).toBe(19);
   });
 
   it('respects non-square viewBox heights for isotropic hand-drawn shapes', () => {
