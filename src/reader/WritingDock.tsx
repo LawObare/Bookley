@@ -88,10 +88,10 @@ export function WritingDock({
   const groupSwatches = HIGHLIGHTER_TINTS.filter((s) => s.group === highlightGroup);
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center gap-1.5">
-      {/* Contextual sub-bar (only visible for active writing tools) */}
+    <div className="pointer-events-auto relative z-30 flex flex-col items-center">
+      {/* Contextual sub-bar floats above the dock so switching tools never resizes the book stage */}
       {(activeTool === 'markup' || showInkSwatches || showHighlightSwatches || showEraserSizes) && (
-        <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 shadow-[var(--shadow-soft)]">
+        <div className="absolute bottom-[calc(100%+8px)] left-1/2 z-40 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-[8px] border border-[var(--border-strong)] bg-[var(--paper)] px-2.5 py-1.5 shadow-[0_8px_24px_rgba(35,26,29,0.14)]">
           {activeTool === 'markup' && (
             <div className="flex items-center gap-1 border-r border-[var(--border)] pr-2.5">
               {(
