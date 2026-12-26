@@ -128,6 +128,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const stageRef = useRef<HTMLDivElement>(null);
   const bookHandleRef = useRef<GrabfoldBookHandle>(null);
   const soundRef = useRef<PageTurnSound | null>(null);
+  const panStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
@@ -322,6 +329,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   useEffect(() => {
     setActiveMatchIndex(0);
   }, [searchQuery]);
+
+  // Reset scroll to the top of the page when changing pages while zoomed in
+  useEffect(() => {
+    if (zoom > 1 && stageRef.current) {
+      stageRef.current.scrollTop = 0;
+    }
+  }, [currentPage, zoom]);
 
   // Persist reading progress quietly in Dexie
   const persistPage = useCallback(
@@ -837,9 +851,46 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
       <main
         ref={stageRef}
-        className={`relative flex flex-1 items-center justify-center px-2 py-1 sm:px-5 sm:py-2 ${
-          zoom > 1 ? 'overflow-auto' : 'overflow-hidden'
+        className={`relative flex flex-1 ${
+          zoom > 1
+            ? `items-start justify-start overflow-auto p-4 ${
+                activeTool === 'read' ? 'cursor-grab active:cursor-grabbing' : ''
+              }`
+            : 'items-center justify-center overflow-hidden px-2 py-1 sm:px-5 sm:py-2'
         }`}
+        onPointerDown={(e) => {
+          if (zoom <= 1 || activeTool !== 'read' || e.button !== 0) return;
+          const el = stageRef.current;
+          if (!el) return;
+          panStateRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            scrollLeft: el.scrollLeft,
+            scrollTop: el.scrollTop,
+          };
+          el.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const pan = panStateRef.current;
+          const el = stageRef.current;
+          if (!pan || !el || pan.pointerId !== e.pointerId) return;
+          el.scrollLeft = pan.scrollLeft - (e.clientX - pan.startX);
+          el.scrollTop = pan.scrollTop - (e.clientY - pan.startY);
+        }}
+        onPointerUp={(e) => {
+          if (panStateRef.current?.pointerId === e.pointerId) {
+            try {
+              stageRef.current?.releasePointerCapture(e.pointerId);
+            } catch {
+              // Ignore release error
+            }
+            panStateRef.current = null;
+          }
+        }}
+        onPointerCancel={() => {
+          panStateRef.current = null;
+        }}
         onClick={() => {
           if (showSettings) setShowSettings(false);
         }}
@@ -957,7 +1008,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </div>
         ) : (
           /* Zoomed Pan Mode (zoom-locks-drag so panning illustrations never flips pages) */
-          <div className="relative flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]">
+          <div className="relative m-auto flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]">
             {visiblePages.map((pNum, index) => {
               const side = isSpreadRendered ? (index === 0 ? 'left' : 'right') : 'single';
               const pageBookmarked = bookmarks.some((bm) => bm.pageNumber === pNum);
