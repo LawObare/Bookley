@@ -1,7 +1,6 @@
 import { useEffect, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { PaintBrush, Trash } from '@phosphor-icons/react';
-import { CircularProgress } from '@/components/common/CircularProgress';
 import type {
   BookRecord,
   BookShelf,
@@ -12,11 +11,7 @@ import type {
 import type { ShelfStylePreferences } from '@/hooks/useShelfCustomization';
 import { BookContextMenu } from './BookContextMenu';
 import { SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
-import {
-  computeSpineDimensions,
-  getBookProgressPercent,
-  getContrastTextColor,
-} from './colorUtils';
+import { computeSpineDimensions, getContrastTextColor } from './colorUtils';
 
 interface StandingBookshelfProps {
   books: BookRecord[];
@@ -25,6 +20,7 @@ interface StandingBookshelfProps {
   isDark: boolean;
   showGeneralWhenFiltered?: boolean;
   onOpenBook: (book: BookRecord) => void;
+  onShowDetails: (book: BookRecord) => void;
   onRenameBook: (book: BookRecord) => void;
   onChangeCover: (book: BookRecord) => void;
   onSetShelf: (book: BookRecord, shelf: BookShelf) => void;
@@ -101,6 +97,7 @@ export function StandingBookshelf({
   isDark,
   showGeneralWhenFiltered = true,
   onOpenBook,
+  onShowDetails,
   onRenameBook,
   onChangeCover,
   onSetShelf,
@@ -273,9 +270,6 @@ export function StandingBookshelf({
           const { width: spineW, height: bookH } = computeSpineDimensions(book);
           const textColor = getContrastTextColor(book.coverColor);
           const coverUrl = coverUrls[book.id];
-          const progress = getBookProgressPercent(book);
-          const showProgress =
-            book.shelf === 'reading' || book.shelf === 'finished' || book.currentPage > 1;
           const W = BOOK_WIDTH;
           const T = spineW;
           const H = bookH;
@@ -429,27 +423,20 @@ export function StandingBookshelf({
                   )}
 
                   {isSelected && (
-                    <>
-                      <div className="absolute top-1.5 right-1.5 z-20">
-                        <BookContextMenu
-                          book={book}
-                          categories={categories}
-                          onRename={onRenameBook}
-                          onChangeCover={onChangeCover}
-                          onSetShelf={onSetShelf}
-                          onMoveToCategory={onMoveToCategory}
-                          onExportNotes={onExportNotes}
-                          onDelete={onDeleteBook}
-                          surfaceClassName="!h-[26px] !w-[26px] bg-[var(--paper)]/92 text-[var(--ink)] shadow-sm backdrop-blur-sm"
-                        />
-                      </div>
-
-                      {showProgress && (
-                        <div className="absolute right-1.5 bottom-1.5 z-20 rounded-full bg-[var(--paper)] p-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.22)]">
-                          <CircularProgress percent={progress} size={28} strokeWidth={2.8} />
-                        </div>
-                      )}
-                    </>
+                    <div className="absolute top-1.5 right-1.5 z-20">
+                      <BookContextMenu
+                        book={book}
+                        categories={categories}
+                        onShowDetails={onShowDetails}
+                        onRename={onRenameBook}
+                        onChangeCover={onChangeCover}
+                        onSetShelf={onSetShelf}
+                        onMoveToCategory={onMoveToCategory}
+                        onExportNotes={onExportNotes}
+                        onDelete={onDeleteBook}
+                        surfaceClassName="!h-[26px] !w-[26px] bg-[var(--paper)]/92 text-[var(--ink)] shadow-sm backdrop-blur-sm"
+                      />
+                    </div>
                   )}
                 </div>
 
