@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   BookmarkSimple,
   CaretDown,
@@ -25,6 +25,11 @@ export type ReaderMobileSheetTab = 'contents' | 'notes' | 'bookmarks';
 interface ContentsPanelProps {
   outline: PdfOutlineItem[];
   currentPage: number;
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  onResize: (nextWidth: number) => void;
+  onResetWidth: () => void;
   onJumpToPage: (pageNumber: number) => void;
   onClose?: () => void;
 }
@@ -34,12 +39,111 @@ interface NotesBookmarksPanelProps {
   bookmarks: BookmarkRecord[];
   annotations: AnnotationRecord[];
   currentPage: number;
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  onResize: (nextWidth: number) => void;
+  onResetWidth: () => void;
   initialTab?: ReaderNotesTab;
   onJumpToPage: (pageNumber: number) => void;
   onDeleteBookmark: (id: string) => void;
   onDeleteAnnotation: (id: string) => void;
   onExportNotes: () => void;
   onClose?: () => void;
+}
+
+function SidebarResizeHandle({
+  side,
+  label,
+  width,
+  minWidth,
+  maxWidth,
+  onResize,
+  onReset,
+}: {
+  side: 'left' | 'right';
+  label: string;
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  onResize: (nextWidth: number) => void;
+  onReset: () => void;
+}) {
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: width };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const desired = side === 'left' ? drag.startWidth + dx : drag.startWidth - dx;
+    onResize(desired);
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore capture release error
+    }
+    dragRef.current = null;
+    setIsDragging(false);
+  };
+
+  return (
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
+      aria-valuenow={Math.round(width)}
+      title="Drag to resize (double-click to reset)"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          onResize(side === 'left' ? width - 16 : width + 16);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          onResize(side === 'left' ? width + 16 : width - 16);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          onResize(minWidth);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          onResize(maxWidth);
+        }
+      }}
+      className={`group absolute inset-y-0 z-20 flex w-[8px] cursor-col-resize touch-none items-center justify-center focus-visible:outline-none ${
+        side === 'left' ? '-right-[4px]' : '-left-[4px]'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-full w-[2px] transition-colors ${
+          isDragging
+            ? 'bg-[var(--primary)]'
+            : 'bg-transparent group-hover:bg-[var(--primary)]/55 group-focus-visible:bg-[var(--primary)]'
+        }`}
+      />
+    </div>
+  );
 }
 
 interface ReaderMobileSheetProps {
@@ -288,13 +392,19 @@ function ContentsBody({
 export function ContentsPanel({
   outline,
   currentPage,
+  width,
+  minWidth,
+  maxWidth,
+  onResize,
+  onResetWidth,
   onJumpToPage,
   onClose,
 }: ContentsPanelProps) {
   return (
     <aside
       aria-label="Table of contents"
-      className="hidden h-full w-[268px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--paper)] md:flex lg:w-[288px] xl:w-[308px]"
+      style={{ width }}
+      className="relative hidden h-full shrink-0 flex-col border-r border-[var(--border)] bg-[var(--paper)] md:flex"
     >
       <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
         <h2 className="font-display text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--ink)]">
@@ -315,6 +425,15 @@ export function ContentsPanel({
         outline={outline}
         currentPage={currentPage}
         onJumpToPage={onJumpToPage}
+      />
+      <SidebarResizeHandle
+        side="left"
+        label="Resize contents panel"
+        width={width}
+        minWidth={minWidth}
+        maxWidth={maxWidth}
+        onResize={onResize}
+        onReset={onResetWidth}
       />
     </aside>
   );
@@ -574,6 +693,11 @@ export function NotesBookmarksPanel({
   bookmarks,
   annotations,
   currentPage,
+  width,
+  minWidth,
+  maxWidth,
+  onResize,
+  onResetWidth,
   initialTab = 'notes',
   onJumpToPage,
   onDeleteBookmark,
@@ -593,8 +717,18 @@ export function NotesBookmarksPanel({
   return (
     <aside
       aria-label="Notes and bookmarks"
-      className="hidden h-full w-[276px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--paper)] md:flex lg:w-[296px] xl:w-[316px]"
+      style={{ width }}
+      className="relative hidden h-full shrink-0 flex-col border-l border-[var(--border)] bg-[var(--paper)] md:flex"
     >
+      <SidebarResizeHandle
+        side="right"
+        label="Resize notes panel"
+        width={width}
+        minWidth={minWidth}
+        maxWidth={maxWidth}
+        onResize={onResize}
+        onReset={onResetWidth}
+      />
       <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
         <div role="tablist" aria-label="Notes and bookmarks tabs" className="flex items-center gap-4">
           <button
