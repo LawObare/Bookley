@@ -410,14 +410,14 @@ export function PageAnnotationLayer({
       onPointerDown={handleLayerPointerDown}
       onPointerMove={handleLayerPointerMove}
       onPointerUp={handleLayerPointerUp}
-      className={`absolute inset-0 z-15 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
+      className={`absolute inset-0 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
       style={{ touchAction: activeTool === 'pen' ? 'none' : undefined }}
     >
       {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
       <svg
         viewBox="0 0 1000 1000"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
         style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
       >
         {annotations.map((ann) => {
@@ -457,7 +457,7 @@ export function PageAnnotationLayer({
       <svg
         viewBox="0 0 1000 1000"
         preserveAspectRatio="none"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
       >
         {annotations.map((ann) => {
           if (
@@ -529,7 +529,7 @@ export function PageAnnotationLayer({
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          className="pointer-events-none absolute inset-0 h-full w-full"
+          className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
         >
           {annotations.map((ann) => {
             if (ann.payload.kind !== 'ink') return null;
@@ -575,7 +575,7 @@ export function PageAnnotationLayer({
               top: `${displayY * 100}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
             }}
-            className={`pointer-events-auto absolute max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''}`}
+            className={`pointer-events-auto absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''}`}
             onClick={(e) => {
               e.stopPropagation();
               if (isEraser) {
