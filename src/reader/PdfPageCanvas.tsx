@@ -51,9 +51,11 @@ interface PdfPageCanvasProps {
   markupSubtool?: MarkupSubtool;
   activeInkColor?: string;
   activeHighlightColor?: string;
+  eraserRadius?: number;
   onAddAnnotation?: (record: AnnotationRecord) => void;
   onUpdateAnnotation?: (record: AnnotationRecord) => void;
   onDeleteAnnotation?: (id: string) => void;
+  onApplyPageAnnotations?: (pageNumber: number, nextAnnotations: AnnotationRecord[]) => void;
 }
 
 export function PdfPageCanvas({
@@ -73,9 +75,11 @@ export function PdfPageCanvas({
   markupSubtool = 'strike',
   activeInkColor = '#284283',
   activeHighlightColor = '#FFED29',
+  eraserRadius = 20,
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
+  onApplyPageAnnotations,
 }: PdfPageCanvasProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -306,10 +310,12 @@ export function PdfPageCanvas({
             markupSubtool={markupSubtool}
             activeInkColor={activeInkColor}
             activeHighlightColor={activeHighlightColor}
+            eraserRadius={eraserRadius}
             isInvertedDarkPaper={isDark && darkPaperMode === 'smart'}
             onAddAnnotation={onAddAnnotation}
             onUpdateAnnotation={onUpdateAnnotation}
             onDeleteAnnotation={onDeleteAnnotation}
+            onApplyPageAnnotations={onApplyPageAnnotations}
           />
         )}
       </div>
