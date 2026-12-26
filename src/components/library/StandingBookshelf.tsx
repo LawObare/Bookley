@@ -26,6 +26,7 @@ interface StandingBookshelfProps {
   showGeneralWhenFiltered?: boolean;
   onOpenBook: (book: BookRecord) => void;
   onRenameBook: (book: BookRecord) => void;
+  onChangeCover: (book: BookRecord) => void;
   onSetShelf: (book: BookRecord, shelf: BookShelf) => void;
   onMoveToCategory: (book: BookRecord, categoryId: string | null) => void;
   onReorderBook: (bookId: string, targetCategoryId: string | null, insertIndex: number) => void;
@@ -101,6 +102,7 @@ export function StandingBookshelf({
   showGeneralWhenFiltered = true,
   onOpenBook,
   onRenameBook,
+  onChangeCover,
   onSetShelf,
   onMoveToCategory,
   onReorderBook,
@@ -279,18 +281,13 @@ export function StandingBookshelf({
           const H = bookH;
 
           leftRightItems.push(
-            <motion.div
+            <div
               key={book.id}
-              layout
-              transition={spring}
               draggable
               onDragStart={(e) => {
-                const de = e as unknown as DragEvent<HTMLDivElement>;
-                de.stopPropagation();
-                if (de.dataTransfer) {
-                  de.dataTransfer.effectAllowed = 'move';
-                  de.dataTransfer.setData('text/plain', `book:${book.id}`);
-                }
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', `book:${book.id}`);
                 setSelectedBookId(null);
                 setDragItem({ type: 'book', bookId: book.id, fromKey: group.key });
               }}
@@ -306,9 +303,9 @@ export function StandingBookshelf({
                 }
               }}
               onDrop={(e) => handleShelfDrop(e, group)}
-              className={`relative shrink-0 cursor-pointer ${isSelected ? 'z-20 mx-3' : 'z-1'} ${
-                isBookDragged ? 'opacity-45' : ''
-              }`}
+              className={`relative shrink-0 cursor-pointer transition-[width,margin] duration-[460ms] ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                isSelected ? 'z-20 mx-3' : 'z-1'
+              } ${isBookDragged ? 'opacity-45' : ''}`}
               style={{
                 width: isSelected ? W : T,
                 height: H,
@@ -404,15 +401,30 @@ export function StandingBookshelf({
                       className="h-full w-full select-none object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full flex-col justify-between p-3.5">
-                      <span className="font-display line-clamp-4 text-[14px] font-semibold leading-snug">
-                        {book.title}
-                      </span>
-                      {book.author && (
-                        <span className="line-clamp-1 text-[10.5px] opacity-80">
-                          {book.author}
-                        </span>
-                      )}
+                    <div
+                      className="flex h-full w-full flex-col justify-between p-2.5"
+                      style={{
+                        backgroundImage:
+                          'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, transparent 45%, rgba(0,0,0,0.14) 100%)',
+                      }}
+                    >
+                      <div className="flex h-full w-full flex-col justify-between rounded-[2px] border border-current/20 p-2.5">
+                        <div className="flex flex-col gap-1.5">
+                          <span className="h-[1px] w-6 bg-current opacity-55" />
+                          <span className="font-display line-clamp-5 text-[13px] font-semibold leading-snug tracking-[-0.01em]">
+                            {book.title}
+                          </span>
+                        </div>
+                        {book.author ? (
+                          <span className="line-clamp-1 text-[9px] font-medium uppercase tracking-[0.11em] opacity-80">
+                            {book.author}
+                          </span>
+                        ) : (
+                          <span className="text-[8.5px] uppercase tracking-[0.12em] opacity-55">
+                            {book.pageCount} pp
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -423,17 +435,18 @@ export function StandingBookshelf({
                           book={book}
                           categories={categories}
                           onRename={onRenameBook}
+                          onChangeCover={onChangeCover}
                           onSetShelf={onSetShelf}
                           onMoveToCategory={onMoveToCategory}
                           onExportNotes={onExportNotes}
                           onDelete={onDeleteBook}
-                          surfaceClassName="bg-[var(--paper)]/90 text-[var(--ink)] shadow-sm backdrop-blur-sm"
+                          surfaceClassName="!h-[26px] !w-[26px] bg-[var(--paper)]/92 text-[var(--ink)] shadow-sm backdrop-blur-sm"
                         />
                       </div>
 
                       {showProgress && (
-                        <div className="absolute right-2 bottom-2 z-20 rounded-full bg-[var(--paper)] p-[2px] shadow-[0_4px_12px_rgba(0,0,0,0.22)]">
-                          <CircularProgress percent={progress} size={34} strokeWidth={3} />
+                        <div className="absolute right-1.5 bottom-1.5 z-20 rounded-full bg-[var(--paper)] p-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.22)]">
+                          <CircularProgress percent={progress} size={28} strokeWidth={2.8} />
                         </div>
                       )}
                     </>
@@ -468,7 +481,7 @@ export function StandingBookshelf({
                   }}
                 />
               </motion.div>
-            </motion.div>,
+            </div>,
           );
         });
 
@@ -612,7 +625,7 @@ export function StandingBookshelf({
               )}
 
               <div
-                className="relative flex min-h-[252px] items-end gap-[6px] overflow-x-auto overflow-y-visible px-10 pt-9 pb-[14px] sm:px-12"
+                className="relative flex min-h-[252px] flex-wrap items-end gap-[6px] overflow-visible px-10 pt-9 pb-[14px] sm:flex-nowrap sm:px-12"
                 style={{ perspective: '1800px', perspectiveOrigin: '50% 32%' }}
               >
                 {group.books.length === 0 ? (
