@@ -77,6 +77,7 @@ export function PageAnnotationLayer({
   const [editorCoords, setEditorCoords] = useState<{ top: number; left: number } | null>(null);
   const [liveStroke, setLiveStroke] = useState<NormalizedPoint[] | null>(null);
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [noteCursor, setNoteCursor] = useState<{ x: number; y: number } | null>(null);
   const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
   const [isErasing, setIsErasing] = useState(false);
   const [eraserTrail, setEraserTrail] = useState<Array<{ x: number; y: number }>>([]);
@@ -92,6 +93,8 @@ export function PageAnnotationLayer({
     startY: number;
     origX: number;
     origY: number;
+    fromPaper?: boolean;
+    moved?: boolean;
   } | null>(null);
 
   const selectedNote = annotations.find((a) => a.id === selectedNoteId) ?? null;
@@ -131,6 +134,9 @@ export function PageAnnotationLayer({
   useEffect(() => {
     if (activeTool !== 'note' && activeTool !== 'read' && selectedNoteId) {
       commitAndCloseSelectedNote();
+    }
+    if (activeTool !== 'note') {
+      setNoteCursor(null);
     }
     if (activeTool !== 'eraser') {
       setEraserCursor(null);
@@ -173,10 +179,11 @@ export function PageAnnotationLayer({
         12,
         Math.min(rawLeft, window.innerWidth - EDITOR_WIDTH - 12),
       );
-      const top = Math.max(
-        12,
-        Math.min(rawTop, window.innerHeight - estH - 12),
-      );
+      const preferredTop = rawTop + 14;
+      const top =
+        preferredTop + estH <= window.innerHeight - 12
+          ? Math.max(12, preferredTop)
+          : Math.max(12, rawTop - estH - 10);
       setEditorCoords({ top, left });
     };
 
@@ -395,17 +402,18 @@ export function PageAnnotationLayer({
       return;
     }
 
-    if (draggingNoteRef.current) {
-      const drag = draggingNoteRef.current;
-      const rect = layerRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) return;
-      const dx = (event.clientX - drag.startX) / rect.width;
-      const dy = (event.clientY - drag.startY) / rect.height;
-      setDragPos({
-        id: drag.id,
-        x: Math.max(0.02, Math.min(0.92, drag.origX + dx)),
-        y: Math.max(0.02, Math.min(0.92, drag.origY + dy)),
-      });
+    if (activeTool === 'note') {
+      if (event.target instanceof Element && event.target.closest('[data-note-id]')) {
+        setNoteCursor(null);
+        return;
+      }
+      const pt = toNormalizedPoint(event);
+      if (pt) {
+        setNoteCursor({
+          x: Math.min(0.84, Math.max(0.02, pt.x)),
+          y: Math.min(0.88, Math.max(0.02, pt.y)),
+        });
+      }
       return;
     }
 
@@ -443,23 +451,6 @@ export function PageAnnotationLayer({
       return;
     }
 
-    if (draggingNoteRef.current) {
-      const drag = draggingNoteRef.current;
-      draggingNoteRef.current = null;
-      if (dragPos && dragPos.id === drag.id) {
-        const target = annotations.find((a) => a.id === drag.id);
-        if (target && target.payload.kind === 'note') {
-          onUpdateAnnotation({
-            ...target,
-            payload: { ...target.payload, x: dragPos.x, y: dragPos.y },
-            updatedAt: new Date().toISOString(),
-          });
-        }
-      }
-      setDragPos(null);
-      return;
-    }
-
     if (activeTool === 'pen' && liveStroke) {
       event.stopPropagation();
       try {
@@ -488,15 +479,21 @@ export function PageAnnotationLayer({
     }
   };
 
-  // Global pointermove/pointerup listener while dragging a note from the portaled editor
+  // Global pointermove/pointerup/pointercancel listener while dragging a note from paper or editor
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = draggingNoteRef.current;
       if (!drag) return;
+      const rawDx = e.clientX - drag.startX;
+      const rawDy = e.clientY - drag.startY;
+      if (drag.fromPaper && !drag.moved) {
+        if (Math.hypot(rawDx, rawDy) < 5) return;
+        drag.moved = true;
+      }
       const rect = layerRef.current?.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return;
-      const dx = (e.clientX - drag.startX) / rect.width;
-      const dy = (e.clientY - drag.startY) / rect.height;
+      const dx = rawDx / rect.width;
+      const dy = rawDy / rect.height;
       setDragPos({
         id: drag.id,
         x: Math.max(0.02, Math.min(0.92, drag.origX + dx)),
@@ -507,6 +504,15 @@ export function PageAnnotationLayer({
       const drag = draggingNoteRef.current;
       if (!drag) return;
       draggingNoteRef.current = null;
+      if (drag.fromPaper && !drag.moved) {
+        setDragPos(null);
+        const target = annotations.find((a) => a.id === drag.id);
+        if (target && target.payload.kind === 'note') {
+          setSelectedNoteId(target.id);
+          setDraft(target.payload.text);
+        }
+        return;
+      }
       setDragPos((latest) => {
         if (latest && latest.id === drag.id) {
           const target = annotations.find((a) => a.id === drag.id);
@@ -523,11 +529,13 @@ export function PageAnnotationLayer({
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
-  }, [annotations, onUpdateAnnotation]);
+  }, [annotations, onUpdateAnnotation, setDraft]);
 
   const commitNotePatch = (record: AnnotationRecord, patch: Partial<NotePayload>, color?: string) => {
     if (record.payload.kind !== 'note') return;
@@ -566,6 +574,7 @@ export function PageAnnotationLayer({
       onPointerCancel={handleLayerPointerUp}
       onPointerLeave={() => {
         if (!isErasing) setEraserCursor(null);
+        setNoteCursor(null);
       }}
       className={`absolute inset-0 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
       style={{ touchAction: activeTool === 'pen' || activeTool === 'eraser' ? 'none' : undefined }}
@@ -680,30 +689,47 @@ export function PageAnnotationLayer({
         if (ann.payload.kind !== 'note') return null;
         const payload = ann.payload;
         const isBeingEdited = selectedNoteId === ann.id;
-        const displayX = dragPos?.id === ann.id ? dragPos.x : payload.x;
-        const displayY = dragPos?.id === ann.id ? dragPos.y : payload.y;
+        const isInteractiveNote = activeTool === 'read' || activeTool === 'note';
+        const isDraggingThis = dragPos?.id === ann.id;
+        const displayX = isDraggingThis ? dragPos.x : payload.x;
+        const displayY = isDraggingThis ? dragPos.y : payload.y;
 
         return (
           <div
             key={ann.id}
             data-note-id={ann.id}
+            title={isInteractiveNote ? 'Click to edit · Drag to move' : undefined}
             style={{
               left: `${displayX * 100}%`,
               top: `${displayY * 100}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
             }}
             className={`${
-              activeTool === 'eraser' ? 'pointer-events-none' : 'pointer-events-auto'
-            } absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''}`}
-            onClick={(e) => {
-              if (activeTool === 'eraser') return;
+              isInteractiveNote
+                ? 'pointer-events-auto cursor-grab rounded-[4px] px-1 -mx-1 transition-colors hover:bg-[var(--paper)]/75 hover:ring-1 hover:ring-[var(--border-strong)] active:cursor-grabbing'
+                : 'pointer-events-none'
+            } absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''} ${
+              isDraggingThis ? 'opacity-90' : ''
+            }`}
+            onPointerDown={(e) => {
+              if (!isInteractiveNote) return;
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
+              e.preventDefault();
               e.stopPropagation();
-              setSelectedNoteId(ann.id);
-              setDraft(payload.text);
+              setNoteCursor(null);
+              draggingNoteRef.current = {
+                id: ann.id,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: payload.x,
+                origY: payload.y,
+                fromPaper: true,
+                moved: false,
+              };
             }}
           >
             <span
-              className="font-note block cursor-text select-none whitespace-pre-wrap break-words leading-tight"
+              className="font-note block select-none whitespace-pre-wrap break-words leading-tight"
               style={{
                 color: ann.color,
                 fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
@@ -714,6 +740,53 @@ export function PageAnnotationLayer({
           </div>
         );
       })}
+
+      {/* Live Note Starting-Point Anchor Dot & Writing Guide */}
+      {activeTool === 'note' && noteCursor && !selectedNoteId && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-[4]"
+          style={{
+            left: `${noteCursor.x * 100}%`,
+            top: `${noteCursor.y * 100}%`,
+          }}
+        >
+          <span
+            className="block h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm ring-2 ring-white/90"
+            style={{ backgroundColor: activeInkColor }}
+          />
+          <span
+            className="absolute top-0 left-0 h-[15px] w-[1.5px] opacity-55"
+            style={{ backgroundColor: activeInkColor }}
+          />
+          <span
+            className="absolute top-[14px] left-0 h-[1.5px] w-[14px] opacity-55"
+            style={{ backgroundColor: activeInkColor }}
+          />
+        </div>
+      )}
+
+      {/* Active Note Anchor Dot (stays visible while typing or dragging to move) */}
+      {(selectedNote && selectedPayload) || dragPos
+        ? (() => {
+            const active =
+              (dragPos && annotations.find((a) => a.id === dragPos.id)) || selectedNote;
+            if (!active || active.payload.kind !== 'note') return null;
+            const anchorX = dragPos?.id === active.id ? dragPos.x : active.payload.x;
+            const anchorY = dragPos?.id === active.id ? dragPos.y : active.payload.y;
+            return (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute z-[4] h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm ring-2 ring-white/95"
+                style={{
+                  left: `${anchorX * 100}%`,
+                  top: `${anchorY * 100}%`,
+                  backgroundColor: active.color,
+                }}
+              />
+            );
+          })()
+        : null}
 
       {/* Tactile Rounded Eraser Ball & Soft Drag Trail */}
       {activeTool === 'eraser' && (
