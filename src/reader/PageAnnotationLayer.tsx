@@ -513,7 +513,7 @@ export function PageAnnotationLayer({
                     d={buildHandCirclePath(rect, seed)}
                     fill="none"
                     stroke={ann.color}
-                    strokeWidth={2.6}
+                    strokeWidth={2.2}
                     strokeLinecap="round"
                   />
                 );
