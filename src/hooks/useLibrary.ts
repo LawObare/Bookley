@@ -37,6 +37,15 @@ export function useLibrary() {
     await db.books.update(id, { title: title.trim(), author: author.trim() });
   }, []);
 
+  const updateBookCover = useCallback(
+    async (id: string, coverBlob: Blob | undefined, coverColor?: string) => {
+      const patch: Partial<BookRecord> = { coverBlob };
+      if (coverColor) patch.coverColor = coverColor;
+      await db.books.update(id, patch);
+    },
+    [],
+  );
+
   const setBookShelf = useCallback(async (id: string, shelf: BookShelf) => {
     await db.books.update(id, { shelf });
   }, []);
@@ -136,6 +145,7 @@ export function useLibrary() {
     categories,
     importFiles,
     renameBook,
+    updateBookCover,
     setBookShelf,
     setBookCategory,
     createCategory,
