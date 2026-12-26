@@ -1,5 +1,5 @@
 import { getStroke, type Vec2 } from 'perfect-freehand';
-import type { AnnotationRecord, NormalizedPoint, NormalizedRect } from '@/db/schema';
+import type { AnnotationRecord, NormalizedPoint, NormalizedRect, NoteSize } from '@/db/schema';
 
 export type ReaderTool = 'read' | 'note' | 'highlight' | 'markup' | 'pen' | 'eraser';
 export type MarkupSubtool = 'strike' | 'underline' | 'circle';
@@ -120,17 +120,53 @@ export function buildInkSvgPath(
 
 export const REFERENCE_PAGE_WIDTH = 600;
 
-export const NOTE_SIZE_BASE_PX: Record<'S' | 'M' | 'L', number> = {
+export const NOTE_SIZES: readonly { id: NoteSize; label: string; basePx: number }[] = [
+  { id: '2XS', label: 'Extra extra small (between lines)', basePx: 9 },
+  { id: 'XS', label: 'Extra small', basePx: 12 },
+  { id: 'S', label: 'Small', basePx: 15 },
+  { id: 'M', label: 'Medium', basePx: 19 },
+  { id: 'L', label: 'Large', basePx: 24 },
+  { id: 'XL', label: 'Extra large', basePx: 30 },
+];
+
+export const NOTE_SIZE_BASE_PX: Record<NoteSize, number> = {
+  '2XS': 9,
+  XS: 12,
   S: 15,
   M: 19,
   L: 24,
+  XL: 30,
 };
 
+const NOTE_SIZE_STORAGE_KEY = 'bookley.noteSize';
+
+/** Reads the user's last selected note size from localStorage, defaulting to `'M'`. */
+export function getPreferredNoteSize(): NoteSize {
+  try {
+    const saved = window.localStorage.getItem(NOTE_SIZE_STORAGE_KEY);
+    if (saved && saved in NOTE_SIZE_BASE_PX) {
+      return saved as NoteSize;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'M';
+}
+
+/** Saves the user's selected note size as the default for future notes. */
+export function setPreferredNoteSize(size: NoteSize): void {
+  try {
+    window.localStorage.setItem(NOTE_SIZE_STORAGE_KEY, size);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 /** Scales handwritten note font size proportionally to the rendered page width. */
-export function computeScaledNoteFontPx(size: 'S' | 'M' | 'L', pageWidth: number): number {
-  const base = NOTE_SIZE_BASE_PX[size];
+export function computeScaledNoteFontPx(size: NoteSize, pageWidth: number): number {
+  const base = NOTE_SIZE_BASE_PX[size] ?? NOTE_SIZE_BASE_PX.M;
   if (pageWidth <= 0) return base;
-  return Math.max(8, Number((base * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
+  return Math.max(5, Number((base * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
 }
 
 /** Scales freehand pen stroke width proportionally to the rendered page width. */
