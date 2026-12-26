@@ -12,10 +12,13 @@ import emptyNotesSvg from '@/assets/illustrations/empty-notes.svg';
 import type { AnnotationRecord, BookmarkRecord } from '@/db/schema';
 import {
   countOutlineItems,
+  filterAnnotations,
   filterOutlineTree,
   findActiveOutlinePath,
   findChapterTitleForPage,
+  groupAnnotationsByChapter,
   pathKey,
+  type NotesFilterScope,
 } from './outlineUtils';
 import type { PdfOutlineItem } from './pdfEngine';
 
@@ -439,6 +442,53 @@ export function ContentsPanel({
   );
 }
 
+function AnnotationMarker({ ann }: { ann: AnnotationRecord }) {
+  const kind = ann.payload.kind;
+  if (kind === 'highlight') {
+    return (
+      <span
+        aria-hidden="true"
+        className="mt-[4px] inline-block h-[13px] w-[3px] shrink-0 rounded-full"
+        style={{ backgroundColor: ann.color }}
+      />
+    );
+  }
+  if (kind === 'note') {
+    return (
+      <span
+        aria-hidden="true"
+        className="mt-[7px] inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+        style={{ backgroundColor: ann.color }}
+      />
+    );
+  }
+  if (kind === 'circle') {
+    return (
+      <span
+        aria-hidden="true"
+        className="mt-[6px] inline-block h-[8px] w-[8px] shrink-0 rounded-full border-[1.5px]"
+        style={{ borderColor: ann.color }}
+      />
+    );
+  }
+  if (kind === 'strike' || kind === 'underline') {
+    return (
+      <span
+        aria-hidden="true"
+        className="mt-[10px] inline-block h-[2px] w-[8px] shrink-0 rounded-full"
+        style={{ backgroundColor: ann.color }}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="mt-[7px] inline-block h-[6px] w-[6px] shrink-0 rounded-full"
+      style={{ backgroundColor: ann.color }}
+    />
+  );
+}
+
 function NotesBody({
   outline,
   annotations,
@@ -452,21 +502,74 @@ function NotesBody({
   onJumpToPage: (pageNumber: number) => void;
   onDeleteAnnotation: (id: string) => void;
 }) {
-  const [scope, setScope] = useState<'all' | 'page'>('all');
+  const [scope, setScope] = useState<NotesFilterScope>('all');
+  const [query, setQuery] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
 
-  const sortedAnnotations = useMemo(
-    () => [...annotations].sort((a, b) => a.pageNumber - b.pageNumber),
+  const hasNotes = useMemo(
+    () => annotations.some((a) => a.payload.kind === 'note'),
     [annotations],
   );
-  const visibleAnnotations = useMemo(
+  const hasHighlights = useMemo(
+    () => annotations.some((a) => a.payload.kind === 'highlight'),
+    [annotations],
+  );
+  const hasMarkups = useMemo(
     () =>
-      scope === 'page'
-        ? sortedAnnotations.filter((ann) => ann.pageNumber === currentPage)
-        : sortedAnnotations,
-    [sortedAnnotations, scope, currentPage],
+      annotations.some(
+        (a) =>
+          a.payload.kind === 'strike' ||
+          a.payload.kind === 'underline' ||
+          a.payload.kind === 'circle' ||
+          a.payload.kind === 'ink',
+      ),
+    [annotations],
   );
 
-  if (sortedAnnotations.length === 0) {
+  // If the user deletes the last item of a filtered kind, fall back to All cleanly
+  useEffect(() => {
+    if (
+      (scope === 'notes' && !hasNotes) ||
+      (scope === 'highlights' && !hasHighlights) ||
+      (scope === 'markups' && !hasMarkups)
+    ) {
+      setScope('all');
+    }
+  }, [scope, hasNotes, hasHighlights, hasMarkups]);
+
+  const filteredAnnotations = useMemo(
+    () => filterAnnotations(annotations, outline, { scope, query, currentPage }),
+    [annotations, outline, scope, query, currentPage],
+  );
+  const groups = useMemo(
+    () => groupAnnotationsByChapter(filteredAnnotations, outline),
+    [filteredAnnotations, outline],
+  );
+
+  const isFiltering = query.trim().length > 0;
+  const forceExpand = isFiltering || scope === 'page';
+
+  const filterOptions = useMemo(() => {
+    const opts: Array<{ id: NotesFilterScope; label: string }> = [
+      { id: 'all', label: 'All' },
+      { id: 'page', label: `p. ${currentPage}` },
+    ];
+    if (hasNotes) opts.push({ id: 'notes', label: 'Notes' });
+    if (hasHighlights) opts.push({ id: 'highlights', label: 'Highlights' });
+    if (hasMarkups) opts.push({ id: 'markups', label: 'Markups' });
+    return opts;
+  }, [currentPage, hasNotes, hasHighlights, hasMarkups]);
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  if (annotations.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
         <img
@@ -486,115 +589,165 @@ function NotesBody({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3.5 py-2">
+      {/* Compact Search & Minimal Text Filter Strip */}
+      <div className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-2.5">
+        {annotations.length > 3 && (
+          <label className="flex items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-[12.5px] text-[var(--ink-muted)] focus-within:border-[var(--primary)]">
+            <MagnifyingGlass size={14} aria-hidden="true" className="shrink-0" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search notes…"
+              aria-label="Search notes"
+              className="w-full min-w-0 bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            />
+            {isFiltering && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear note search"
+                className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+              >
+                <X size={11} weight="bold" />
+              </button>
+            )}
+          </label>
+        )}
+
         <div
           role="group"
           aria-label="Filter notes"
-          className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--canvas)] p-0.5 text-[11.5px]"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-[12px]"
         >
-          <button
-            type="button"
-            onClick={() => setScope('all')}
-            className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
-              scope === 'all'
-                ? 'bg-[var(--paper)] text-[var(--ink)] shadow-sm'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-          >
-            All ({sortedAnnotations.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope('page')}
-            className={`rounded-[4px] px-2 py-0.5 font-medium transition-colors ${
-              scope === 'page'
-                ? 'bg-[var(--paper)] text-[var(--ink)] shadow-sm'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-          >
-            Page {currentPage}
-          </button>
+          {filterOptions.map((opt) => {
+            const active = scope === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setScope(opt.id)}
+                className={`transition-colors ${
+                  active
+                    ? 'font-semibold text-[var(--primary)]'
+                    : 'font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2.5 py-2">
-        {visibleAnnotations.length === 0 ? (
+      {/* Collapsible Chapter Groups */}
+      <div className="flex-1 overflow-y-auto px-2 py-2">
+        {groups.length === 0 ? (
           <p className="px-3 py-8 text-center text-[13px] text-[var(--ink-muted)]">
-            No notes on page {currentPage}.
+            {isFiltering
+              ? `No notes match “${query.trim()}”.`
+              : scope === 'page'
+                ? `No notes on page ${currentPage}.`
+                : 'No matching notes.'}
           </p>
         ) : (
-          <ul className="flex flex-col gap-1.5">
-            {visibleAnnotations.map((ann) => {
-              const chapter = findChapterTitleForPage(outline, ann.pageNumber);
+          <div className="flex flex-col gap-3">
+            {groups.map((group) => {
+              const isCollapsed = !forceExpand && collapsedGroups.has(group.key);
               return (
-                <li
-                  key={ann.id}
-                  className="group relative flex items-start justify-between gap-2 rounded-[7px] px-2.5 py-2.5 transition-colors hover:bg-[var(--desk)]/75"
-                  style={{ borderLeft: `2.5px solid ${ann.color}` }}
-                >
+                <section key={group.key}>
                   <button
                     type="button"
-                    onClick={() => onJumpToPage(ann.pageNumber)}
-                    className="flex min-w-0 flex-1 flex-col gap-1 text-left"
+                    onClick={() => toggleGroup(group.key)}
+                    aria-expanded={!isCollapsed}
+                    className="flex w-full items-center gap-1.5 rounded-[5px] px-1.5 py-1 text-left transition-colors hover:bg-[var(--desk)]/60"
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--ink-muted)]">
-                        {ann.payload.kind === 'ink' ? 'Sketch' : ann.payload.kind}
-                        {chapter ? ` · ${chapter}` : ''}
-                      </span>
-                      <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--ink-muted)]">
-                        p. {ann.pageNumber}
-                      </span>
-                    </div>
-
-                    {ann.payload.kind === 'note' ? (
-                      <p
-                        className="font-note break-words text-[17.5px] leading-snug"
-                        style={{ color: ann.color }}
-                      >
-                        {ann.payload.text || 'Empty note'}
-                      </p>
-                    ) : ann.payload.kind === 'ink' ? (
-                      <p className="text-[12.5px] italic text-[var(--ink-secondary)]">
-                        Hand-drawn pen sketch
-                      </p>
+                    {isCollapsed ? (
+                      <CaretRight size={11} weight="bold" className="shrink-0 text-[var(--ink-muted)]" />
                     ) : (
-                      <p className="font-display break-words text-[13px] leading-snug text-[var(--ink)]">
-                        <span
-                          className="rounded-[3px] px-1 py-[1px]"
-                          style={{
-                            backgroundColor:
-                              ann.payload.kind === 'highlight' ? ann.color : undefined,
-                            color:
-                              ann.payload.kind === 'highlight' ? '#140F11' : undefined,
-                            fontWeight:
-                              ann.payload.kind === 'highlight' ? 600 : undefined,
-                            textDecoration:
-                              ann.payload.kind === 'strike'
-                                ? 'line-through'
-                                : ann.payload.kind === 'underline'
-                                  ? 'underline'
-                                  : undefined,
-                          }}
-                        >
-                          {ann.payload.text || 'Marked passage'}
-                        </span>
-                      </p>
+                      <CaretDown size={11} weight="bold" className="shrink-0 text-[var(--ink-muted)]" />
                     )}
+                    <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--ink-secondary)]">
+                      {group.title}
+                    </span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-muted)]">
+                      {group.items.length}
+                    </span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteAnnotation(ann.id)}
-                    aria-label={`Delete note on page ${ann.pageNumber}`}
-                    className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    <Trash size={14} />
-                  </button>
-                </li>
+                  {!isCollapsed && (
+                    <ul className="mt-0.5 flex flex-col">
+                      {group.items.map((ann) => (
+                        <li
+                          key={ann.id}
+                          className="group relative flex items-start gap-2 rounded-[6px] px-2 py-1.5 transition-colors hover:bg-[var(--desk)]/70"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onJumpToPage(ann.pageNumber)}
+                            className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                          >
+                            <span className="flex w-[10px] shrink-0 justify-center">
+                              <AnnotationMarker ann={ann} />
+                            </span>
+
+                            <div className="min-w-0 flex-1">
+                              {ann.payload.kind === 'note' ? (
+                                <p
+                                  className="font-note line-clamp-3 break-words text-[16.5px] leading-snug"
+                                  style={{ color: ann.color }}
+                                >
+                                  {ann.payload.text || 'Empty note'}
+                                </p>
+                              ) : ann.payload.kind === 'ink' ? (
+                                <p className="text-[12.5px] italic text-[var(--ink-muted)]">
+                                  Pen sketch
+                                </p>
+                              ) : (
+                                <p
+                                  className="line-clamp-3 break-words text-[13px] leading-snug text-[var(--ink)]"
+                                  style={{
+                                    textDecoration:
+                                      ann.payload.kind === 'strike'
+                                        ? 'line-through'
+                                        : ann.payload.kind === 'underline'
+                                          ? 'underline'
+                                          : undefined,
+                                    textDecorationColor:
+                                      ann.payload.kind === 'underline' || ann.payload.kind === 'strike'
+                                        ? ann.color
+                                        : undefined,
+                                  }}
+                                >
+                                  {ann.payload.text || 'Marked passage'}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+
+                          {/* Quiet page ref that swaps cleanly to Trash on hover (zero width shift) */}
+                          <div className="relative flex w-[36px] shrink-0 items-center justify-end pt-[2px]">
+                            <span className="text-[11px] tabular-nums text-[var(--ink-muted)] transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                              p. {ann.pageNumber}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteAnnotation(ann.id)}
+                              aria-label={`Delete note on page ${ann.pageNumber}`}
+                              className="absolute inset-y-0 right-0 inline-flex h-[22px] w-[22px] items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                            >
+                              <Trash size={13} />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               );
             })}
-          </ul>
+          </div>
         )}
       </div>
     </div>
