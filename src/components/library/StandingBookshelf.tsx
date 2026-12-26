@@ -490,23 +490,12 @@ export function StandingBookshelf({
 
         return (
           <div key={group.key} className="flex flex-col gap-2">
-            {/* Clean Heading (when labelStyle === 'clean' or shelf actions) */}
+            {/* Shelf Heading (top-left, no book counts) & shelf actions */}
             {group.label && (
               <div className="flex items-center justify-between px-1">
-                {shelfStyle.labelStyle === 'clean' ? (
-                  <div className="flex items-baseline gap-2.5">
-                    <h2 className="font-display text-[17px] font-semibold text-[var(--ink)]">
-                      {group.label}
-                    </h2>
-                    <span className="text-[12.5px] text-[var(--ink-muted)]">
-                      {group.books.length} {group.books.length === 1 ? 'book' : 'books'}
-                    </span>
-                  </div>
-                ) : (
-                  <span className="text-[12px] text-[var(--ink-muted)]">
-                    {group.books.length} {group.books.length === 1 ? 'book' : 'books'}
-                  </span>
-                )}
+                <h2 className="font-display text-[17px] font-semibold text-[var(--ink)]">
+                  {group.label}
+                </h2>
 
                 <div className="flex items-center gap-1">
                   <button
@@ -630,27 +619,14 @@ export function StandingBookshelf({
                 )}
               </div>
 
-              {/* Beveled wooden shelf ledge with optional Brass Library Plaque */}
+              {/* Clean beveled wooden shelf ledge */}
               <div
-                className="relative flex h-[26px] items-center justify-center rounded-b-[7px] border-t-2 border-white/10 border-b-4 shadow-[0_6px_14px_rgba(0,0,0,0.24)]"
+                className="relative h-[26px] rounded-b-[7px] border-t-2 border-white/10 border-b-4 shadow-[0_6px_14px_rgba(0,0,0,0.24)]"
                 style={{
                   backgroundColor: wood.wood,
                   borderBottomColor: wood.lip,
                 }}
-              >
-                {group.label && shelfStyle.labelStyle === 'plaque' && (
-                  <span
-                    className="font-display rounded-[3px] border px-3 py-[1px] text-[10.5px] font-bold uppercase tracking-[0.16em] shadow-sm"
-                    style={{
-                      background: wood.plaqueBg,
-                      borderColor: wood.plaqueBorder,
-                      color: wood.plaqueText,
-                    }}
-                  >
-                    {group.label}
-                  </span>
-                )}
-              </div>
+              />
             </div>
           </div>
         );
