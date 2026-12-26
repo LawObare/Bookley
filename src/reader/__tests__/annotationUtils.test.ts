@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { AnnotationRecord } from '@/db/schema';
 import {
+  applyEraserSegment,
   buildHandCirclePath,
   buildHandHighlightPath,
   buildHandStrikePath,
   buildHandUnderlinePath,
   buildInkSvgPath,
   deterministicNoteTilt,
+  eraseInkPoints,
   FOUNTAIN_INKS,
   getHighlightOpacity,
   getSvgPathFromStroke,
@@ -99,5 +102,77 @@ describe('annotationUtils', () => {
       '#1D1D1B',
       '#0A0A0A',
     ]);
+  });
+
+  it('splits an ink stroke cleanly into two fragments when dragged across the middle', () => {
+    const line = [
+      { x: 0.1, y: 0.5 },
+      { x: 0.9, y: 0.5 },
+    ];
+    const fragments = eraseInkPoints(line, 250, 200, 250, 300, 20, 500, 500);
+    expect(fragments).toHaveLength(2);
+    expect(fragments[0][0].x).toBeCloseTo(0.1, 2);
+    expect(fragments[0][fragments[0].length - 1].x).toBeLessThan(0.5);
+    expect(fragments[1][0].x).toBeGreaterThan(0.5);
+    expect(fragments[1][fragments[1].length - 1].x).toBeCloseTo(0.9, 2);
+
+    // Whole short stroke erased completely
+    const short = [
+      { x: 0.48, y: 0.5 },
+      { x: 0.52, y: 0.5 },
+    ];
+    expect(eraseInkPoints(short, 250, 250, 250, 250, 25, 500, 500)).toHaveLength(0);
+  });
+
+  it('sweeps highlights, markups, and notes while preserving untouched annotations', () => {
+    const base = { bookId: 'b1', pageNumber: 1, createdAt: 't0', updatedAt: 't0' };
+    const highlight: AnnotationRecord = {
+      ...base,
+      id: 'hl-1',
+      kind: 'highlight',
+      color: '#FFED29',
+      payload: {
+        kind: 'highlight',
+        text: 'hello',
+        rects: [{ x: 0.2, y: 0.2, width: 0.2, height: 0.05 }],
+      },
+    };
+    const untouched: AnnotationRecord = {
+      ...base,
+      id: 'ul-1',
+      kind: 'underline',
+      color: '#284283',
+      payload: {
+        kind: 'underline',
+        text: 'far',
+        rects: [{ x: 0.1, y: 0.8, width: 0.2, height: 0.04 }],
+      },
+    };
+    const note: AnnotationRecord = {
+      ...base,
+      id: 'note-1',
+      kind: 'note',
+      color: '#C8102E',
+      payload: { kind: 'note', x: 0.6, y: 0.3, size: 'M', tiltDeg: 0, text: 'hi' },
+    };
+
+    const noteRects = new Map([['note-1', { x: 300, y: 150, width: 60, height: 24 }]]);
+    const res = applyEraserSegment(
+      [highlight, untouched, note],
+      100,
+      110,
+      320,
+      160,
+      18,
+      500,
+      500,
+      noteRects,
+    );
+    expect(res.changed).toBe(true);
+    expect(res.next.map((a) => a.id)).toEqual(['ul-1']);
+
+    const miss = applyEraserSegment([untouched], 10, 10, 40, 40, 12, 500, 500);
+    expect(miss.changed).toBe(false);
+    expect(miss.next).toHaveLength(1);
   });
 });
