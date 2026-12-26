@@ -10,6 +10,8 @@ import {
   BookmarkSimple,
   CaretLeft,
   CaretRight,
+  ListBullets,
+  MagnifyingGlass,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
   SlidersHorizontal,
@@ -17,6 +19,7 @@ import {
 } from '@phosphor-icons/react';
 import errorPdfSvg from '@/assets/illustrations/error-pdf.svg';
 import { EmptyState } from '@/components/common/EmptyState';
+import { exportBookNotes, triggerJsonDownload } from '@/db/backup';
 import { PdfPasswordRequiredError } from '@/db/importPdf';
 import {
   db,
@@ -32,8 +35,11 @@ import {
   pageRefToPdfPage,
   pdfPageToGrabfoldPosition,
 } from './grabfoldAdapter';
-import { openPdfDocument } from './pdfEngine';
+import { extractOutline, openPdfDocument, type PdfOutlineItem } from './pdfEngine';
 import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
+import { extractBookPageTexts, findTextMatchesInPages } from './pdfSearch';
+import { ReaderDrawer } from './ReaderDrawer';
+import { ReaderSearchBar } from './ReaderSearchBar';
 import { ReaderSettingsPopover } from './ReaderSettingsPopover';
 import {
   clampPage,
@@ -70,6 +76,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [passwordInput, setPasswordInput] = useState('');
   const [sessionPassword, setSessionPassword] = useState<string | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [pageTexts, setPageTexts] = useState<string[] | null>(null);
+  const [isIndexingSearch, setIsIndexingSearch] = useState(false);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [outline, setOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(1);
 
   const [isMobile, setIsMobile] = useState(() =>
@@ -111,11 +124,21 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     new LruCache<string, HTMLCanvasElement>(12),
   );
 
-  // Live bookmarks for this book
+  // Live bookmarks & annotations for this book
   const bookmarks = useLiveQuery(
     () => db.bookmarks.where('bookId').equals(book.id).toArray(),
     [book.id],
     [],
+  );
+  const annotations = useLiveQuery(
+    () => db.annotations.where('bookId').equals(book.id).toArray(),
+    [book.id],
+    [],
+  );
+
+  const searchMatches = useMemo(
+    () => (pageTexts && searchQuery.trim() ? findTextMatchesInPages(pageTexts, searchQuery) : []),
+    [pageTexts, searchQuery],
   );
 
   const effectiveLayout: PageLayoutMode = isMobile ? 'single' : pageLayout;
@@ -202,7 +225,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         setPasswordNeeded(null);
         setPdfDoc(handle.doc);
         setPageCount(handle.doc.numPages);
+        setPageTexts(null);
         setCurrentPage((prev) => clampPage(prev, handle.doc.numPages));
+
+        // Extract embedded table of contents (if present)
+        void extractOutline(handle.doc).then((items) => {
+          if (active) setOutline(items);
+        });
 
         // Sample page 1 aspect ratio so the open book matches the PDF's real proportions
         try {
@@ -254,6 +283,30 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [pdfDoc, visiblePages, pageCount]);
 
+  // Lazily extract PDF text the first time the user opens Ctrl+F search
+  useEffect(() => {
+    if (!showSearch || !pdfDoc || pageTexts !== null) return;
+    const controller = new AbortController();
+    setIsIndexingSearch(true);
+    void extractBookPageTexts(pdfDoc, controller.signal)
+      .then((texts) => {
+        if (!controller.signal.aborted) {
+          setPageTexts(texts);
+          setIsIndexingSearch(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setIsIndexingSearch(false);
+        }
+      });
+    return () => controller.abort();
+  }, [showSearch, pdfDoc, pageTexts]);
+
+  useEffect(() => {
+    setActiveMatchIndex(0);
+  }, [searchQuery]);
+
   // Persist reading progress quietly in Dexie
   const persistPage = useCallback(
     (target: number) => {
@@ -296,31 +349,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     persistPage(getPrevPage(currentPage, pageCount, effectiveLayout));
   }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-      if (event.key === 'ArrowRight' || event.key === 'PageDown') {
-        event.preventDefault();
-        handleNext();
-      } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-        event.preventDefault();
-        handlePrev();
-      } else if (event.key === 'Escape') {
-        if (showSettings) {
-          setShowSettings(false);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNext, handlePrev, showSettings, onClose]);
-
-  const handleToggleBookmark = async () => {
+  const handleToggleBookmark = useCallback(async () => {
     if (currentBookmark) {
       await db.bookmarks.delete(currentBookmark.id);
     } else {
@@ -333,7 +362,93 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         createdAt: new Date().toISOString(),
       });
     }
-  };
+  }, [currentBookmark, visiblePages, book.id]);
+
+  const handleSelectSearchMatch = useCallback(
+    (index: number) => {
+      const match = searchMatches[index];
+      if (!match) return;
+      setActiveMatchIndex(index);
+      handleScrub(match.pageNumber);
+    },
+    [searchMatches, handleScrub],
+  );
+
+  const handleExportNotes = useCallback(async () => {
+    try {
+      const json = await exportBookNotes(book.id);
+      const slug =
+        book.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'book';
+      triggerJsonDownload(`${slug}.bookley.json`, json);
+    } catch {
+      // Quietly ignore export failure
+    }
+  }, [book.id, book.title]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setShowSettings(false);
+        setShowSearch(true);
+        return;
+      }
+      if (mod && (event.key === '=' || event.key === '+')) {
+        event.preventDefault();
+        setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))));
+        return;
+      }
+      if (mod && event.key === '-') {
+        event.preventDefault();
+        setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))));
+        return;
+      }
+      if (mod && event.key === '0') {
+        event.preventDefault();
+        setZoom(1);
+        return;
+      }
+
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
+        if (event.key === 'Escape' && showSearch) {
+          setShowSearch(false);
+        }
+        return;
+      }
+
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+        event.preventDefault();
+        handleNext();
+      } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+        event.preventDefault();
+        handlePrev();
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        if (event.shiftKey) handlePrev();
+        else handleNext();
+      } else if (event.key.toLowerCase() === 'b' && !mod) {
+        event.preventDefault();
+        void handleToggleBookmark();
+      } else if (event.key === 'Escape') {
+        if (showSearch) {
+          setShowSearch(false);
+        } else if (showSettings) {
+          setShowSettings(false);
+        } else if (showDrawer) {
+          setShowDrawer(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleNext, handlePrev, handleToggleBookmark, showSearch, showSettings, showDrawer, onClose]);
 
   const handleChangeLayout = (next: PageLayoutMode) => {
     setPageLayout(next);
@@ -469,6 +584,37 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
           <button
             type="button"
+            onClick={() => {
+              setShowSettings(false);
+              setShowSearch((prev) => !prev);
+            }}
+            aria-label="Search in book"
+            aria-expanded={showSearch}
+            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
+              showSearch ? 'bg-[var(--paper)] text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            <MagnifyingGlass size={19} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowSettings(false);
+              setShowSearch(false);
+              setShowDrawer((prev) => !prev);
+            }}
+            aria-label="Contents, bookmarks and notes"
+            aria-expanded={showDrawer}
+            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
+              showDrawer ? 'bg-[var(--paper)] text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            <ListBullets size={19} />
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleToggleBookmark()}
             aria-label={currentBookmark ? 'Remove bookmark' : 'Bookmark page'}
             className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
@@ -480,7 +626,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
           <button
             type="button"
-            onClick={() => setShowSettings((prev) => !prev)}
+            onClick={() => {
+              setShowSearch(false);
+              setShowSettings((prev) => !prev);
+            }}
             aria-label="Reading settings"
             aria-expanded={showSettings}
             className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
@@ -491,6 +640,28 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </button>
         </div>
       </header>
+
+      {showSearch && (
+        <ReaderSearchBar
+          query={searchQuery}
+          isIndexing={isIndexingSearch}
+          matches={searchMatches}
+          activeMatchIndex={activeMatchIndex}
+          onChangeQuery={setSearchQuery}
+          onSelectMatch={handleSelectSearchMatch}
+          onNext={() => {
+            if (searchMatches.length === 0) return;
+            handleSelectSearchMatch((activeMatchIndex + 1) % searchMatches.length);
+          }}
+          onPrev={() => {
+            if (searchMatches.length === 0) return;
+            handleSelectSearchMatch(
+              (activeMatchIndex - 1 + searchMatches.length) % searchMatches.length,
+            );
+          }}
+          onClose={() => setShowSearch(false)}
+        />
+      )}
 
       {showSettings && (
         <ReaderSettingsPopover
@@ -505,6 +676,24 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           onChangePageLayout={handleChangeLayout}
           onChangePageTurnMode={handleChangeTurnMode}
           onChangePageTurnSound={handleChangeTurnSound}
+          onExportNotes={() => void handleExportNotes()}
+        />
+      )}
+
+      {showDrawer && (
+        <ReaderDrawer
+          outline={outline}
+          bookmarks={bookmarks}
+          annotations={annotations}
+          currentPage={visiblePages[0]}
+          onJumpToPage={(pageNumber) => {
+            handleScrub(pageNumber);
+            if (isMobile) setShowDrawer(false);
+          }}
+          onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
+          onDeleteAnnotation={(id) => void db.annotations.delete(id)}
+          onExportNotes={() => void handleExportNotes()}
+          onClose={() => setShowDrawer(false)}
         />
       )}
 
