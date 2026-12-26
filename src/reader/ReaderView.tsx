@@ -23,12 +23,19 @@ import { exportBookNotes, triggerJsonDownload } from '@/db/backup';
 import { PdfPasswordRequiredError } from '@/db/importPdf';
 import {
   db,
+  type AnnotationRecord,
   type BookRecord,
   type DarkPaperMode,
   type PageLayoutMode,
   type PageTurnMode,
 } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
+import {
+  FOUNTAIN_INKS,
+  HIGHLIGHTER_TINTS,
+  type MarkupSubtool,
+  type ReaderTool,
+} from './annotationUtils';
 import {
   getGrabfoldShape,
   grabfoldPositionToPdfPage,
@@ -51,6 +58,7 @@ import {
   getVisiblePages,
   LruCache,
 } from './readerUtils';
+import { WritingDock } from './WritingDock';
 
 interface ReaderViewProps {
   book: BookRecord;
@@ -84,6 +92,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [outline, setOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(1);
+  const [activeTool, setActiveTool] = useState<ReaderTool>('read');
+  const [markupSubtool, setMarkupSubtool] = useState<MarkupSubtool>('strike');
+  const [activeInkColor, setActiveInkColor] = useState<string>(FOUNTAIN_INKS[0].color);
+  const [activeHighlightColor, setActiveHighlightColor] = useState<string>(
+    HIGHLIGHTER_TINTS[0].color,
+  );
+  const [undoStack, setUndoStack] = useState<AnnotationRecord[][]>([]);
+  const [redoStack, setRedoStack] = useState<AnnotationRecord[][]>([]);
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
@@ -388,6 +404,60 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [book.id, book.title]);
 
+  // Annotation CRUD with undo/redo snapshots persisted in Dexie
+  const pushUndoSnapshot = useCallback(() => {
+    setUndoStack((prev) => [...prev.slice(-29), annotations]);
+    setRedoStack([]);
+  }, [annotations]);
+
+  const handleAddAnnotation = useCallback(
+    (record: AnnotationRecord) => {
+      pushUndoSnapshot();
+      void db.annotations.put(record);
+    },
+    [pushUndoSnapshot],
+  );
+
+  const handleUpdateAnnotation = useCallback((record: AnnotationRecord) => {
+    void db.annotations.put(record);
+  }, []);
+
+  const handleDeleteAnnotation = useCallback(
+    (id: string) => {
+      pushUndoSnapshot();
+      void db.annotations.delete(id);
+    },
+    [pushUndoSnapshot],
+  );
+
+  const restoreAnnotationsSnapshot = useCallback(
+    async (snapshot: AnnotationRecord[]) => {
+      await db.transaction('rw', db.annotations, async () => {
+        await db.annotations.where('bookId').equals(book.id).delete();
+        if (snapshot.length > 0) {
+          await db.annotations.bulkPut(snapshot);
+        }
+      });
+    },
+    [book.id],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const prevSnapshot = undoStack[undoStack.length - 1];
+    setRedoStack((prev) => [...prev, annotations]);
+    setUndoStack((prev) => prev.slice(0, -1));
+    void restoreAnnotationsSnapshot(prevSnapshot);
+  }, [undoStack, annotations, restoreAnnotationsSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const nextSnapshot = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [...prev, annotations]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    void restoreAnnotationsSnapshot(nextSnapshot);
+  }, [redoStack, annotations, restoreAnnotationsSnapshot]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -397,6 +467,20 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         setShowSettings(false);
         setShowSearch(true);
         return;
+      }
+      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+          event.preventDefault();
+          handleUndo();
+          return;
+        }
+      }
+      if (mod && ((event.key.toLowerCase() === 'z' && event.shiftKey) || event.key.toLowerCase() === 'y')) {
+        if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+          event.preventDefault();
+          handleRedo();
+          return;
+        }
       }
       if (mod && (event.key === '=' || event.key === '+')) {
         event.preventDefault();
@@ -421,6 +505,20 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return;
       }
 
+      const toolKeys: Record<string, ReaderTool> = {
+        '1': 'read',
+        '2': 'note',
+        '3': 'highlight',
+        '4': 'markup',
+        '5': 'pen',
+        '6': 'eraser',
+      };
+      if (!mod && toolKeys[event.key]) {
+        event.preventDefault();
+        setActiveTool(toolKeys[event.key]);
+        return;
+      }
+
       if (event.key === 'ArrowRight' || event.key === 'PageDown') {
         event.preventDefault();
         handleNext();
@@ -441,6 +539,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           setShowSettings(false);
         } else if (showDrawer) {
           setShowDrawer(false);
+        } else if (activeTool !== 'read') {
+          setActiveTool('read');
         } else {
           onClose();
         }
@@ -448,7 +548,18 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNext, handlePrev, handleToggleBookmark, showSearch, showSettings, showDrawer, onClose]);
+  }, [
+    handleNext,
+    handlePrev,
+    handleToggleBookmark,
+    handleUndo,
+    handleRedo,
+    showSearch,
+    showSettings,
+    showDrawer,
+    activeTool,
+    onClose,
+  ]);
 
   const handleChangeLayout = (next: PageLayoutMode) => {
     setPageLayout(next);
@@ -511,18 +622,44 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return <div className="h-full w-full bg-[var(--paper)]" aria-hidden="true" />;
       }
       const isBookmarked = bookmarks.some((bm) => bm.pageNumber === pdfPage);
+      const pageAnnotations = annotations.filter((ann) => ann.pageNumber === pdfPage);
       return (
         <PdfPageCanvas
           doc={pdfDoc}
+          bookId={book.id}
           pageNumber={pdfPage}
           fillContainer
           isDark={theme === 'dark'}
           darkPaperMode={darkPaperMode}
           isBookmarked={isBookmarked}
+          annotations={pageAnnotations}
+          activeTool={activeTool}
+          markupSubtool={markupSubtool}
+          activeInkColor={activeInkColor}
+          activeHighlightColor={activeHighlightColor}
+          onAddAnnotation={handleAddAnnotation}
+          onUpdateAnnotation={handleUpdateAnnotation}
+          onDeleteAnnotation={handleDeleteAnnotation}
         />
       );
     },
-    [pdfDoc, pageCount, effectiveLayout, bookmarks, theme, darkPaperMode],
+    [
+      pdfDoc,
+      book.id,
+      pageCount,
+      effectiveLayout,
+      bookmarks,
+      annotations,
+      theme,
+      darkPaperMode,
+      activeTool,
+      markupSubtool,
+      activeInkColor,
+      activeHighlightColor,
+      handleAddAnnotation,
+      handleUpdateAnnotation,
+      handleDeleteAnnotation,
+    ],
   );
 
   const isSpreadRendered = visiblePages.length === 2;
@@ -795,9 +932,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 renderPage={renderGrabfoldPage}
                 foldRenderer={foldRenderer}
                 sound={soundRef.current}
-                gestures
-                peek
-                flick
+                gestures={activeTool === 'read'}
+                peek={activeTool === 'read'}
+                flick={activeTool === 'read'}
                 thickness={10}
                 gutter={0.28}
                 shadow={0.38}
@@ -824,10 +961,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             {visiblePages.map((pNum, index) => {
               const side = isSpreadRendered ? (index === 0 ? 'left' : 'right') : 'single';
               const pageBookmarked = bookmarks.some((bm) => bm.pageNumber === pNum);
+              const pageAnnotations = annotations.filter((ann) => ann.pageNumber === pNum);
               return (
                 <PdfPageCanvas
                   key={pNum}
                   doc={pdfDoc}
+                  bookId={book.id}
                   pageNumber={pNum}
                   maxWidth={zoomedMaxWidth}
                   maxHeight={zoomedMaxHeight}
@@ -836,6 +975,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                   darkPaperMode={darkPaperMode}
                   side={side}
                   isBookmarked={pageBookmarked}
+                  annotations={pageAnnotations}
+                  activeTool={activeTool}
+                  markupSubtool={markupSubtool}
+                  activeInkColor={activeInkColor}
+                  activeHighlightColor={activeHighlightColor}
+                  onAddAnnotation={handleAddAnnotation}
+                  onUpdateAnnotation={handleUpdateAnnotation}
+                  onDeleteAnnotation={handleDeleteAnnotation}
                 />
               );
             })}
@@ -843,29 +990,48 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         )}
       </main>
 
-      {/* Minimal Bottom Hairline Scrubber */}
-      <footer className="flex h-[40px] shrink-0 items-center justify-center gap-3 px-4 pb-1 text-[12.5px] text-[var(--ink-muted)]">
-        <span className="min-w-[68px] text-right tabular-nums">
-          {formatPageRange(visiblePages, pageCount)}
-        </span>
-        <div className="relative flex w-full max-w-[460px] items-center">
-          <div className="h-[2px] w-full rounded-full bg-[var(--border-strong)]">
-            <div
-              className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-150"
-              style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+      {/* Writing Dock + Minimal Bottom Hairline Scrubber */}
+      <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)]">
+        {pdfDoc && !loadError && !passwordNeeded && (
+          <WritingDock
+            activeTool={activeTool}
+            markupSubtool={markupSubtool}
+            activeInkColor={activeInkColor}
+            activeHighlightColor={activeHighlightColor}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onSelectTool={setActiveTool}
+            onSelectMarkupSubtool={setMarkupSubtool}
+            onSelectInkColor={setActiveInkColor}
+            onSelectHighlightColor={setActiveHighlightColor}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+          />
+        )}
+
+        <div className="flex h-[24px] w-full max-w-[540px] items-center justify-center gap-3">
+          <span className="min-w-[68px] text-right tabular-nums">
+            {formatPageRange(visiblePages, pageCount)}
+          </span>
+          <div className="relative flex w-full max-w-[460px] items-center">
+            <div className="h-[2px] w-full rounded-full bg-[var(--border-strong)]">
+              <div
+                className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-150"
+                style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={Math.max(1, pageCount)}
+              value={visiblePages[0]}
+              onChange={(e) => handleScrub(Number(e.target.value))}
+              aria-label="Jump to page"
+              className="absolute inset-0 h-6 w-full cursor-pointer opacity-0"
             />
           </div>
-          <input
-            type="range"
-            min={1}
-            max={Math.max(1, pageCount)}
-            value={visiblePages[0]}
-            onChange={(e) => handleScrub(Number(e.target.value))}
-            aria-label="Jump to page"
-            className="absolute inset-0 h-6 w-full cursor-pointer opacity-0"
-          />
+          <span className="min-w-[36px] tabular-nums">{pageCount}</span>
         </div>
-        <span className="min-w-[36px] tabular-nums">{pageCount}</span>
       </footer>
     </div>
   );
