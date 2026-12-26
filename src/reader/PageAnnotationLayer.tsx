@@ -21,8 +21,11 @@ import {
   deterministicNoteTilt,
   FOUNTAIN_INKS,
   getHighlightOpacity,
+  getPreferredNoteSize,
   normalizeDomRects,
   NOTE_SIZE_BASE_PX,
+  NOTE_SIZES,
+  setPreferredNoteSize,
   type MarkupSubtool,
   type PixelRect,
   type ReaderTool,
@@ -46,8 +49,8 @@ interface PageAnnotationLayerProps {
   onApplyPageAnnotations?: (pageNumber: number, nextAnnotations: AnnotationRecord[]) => void;
 }
 
-const EDITOR_WIDTH = 332;
-const EDITOR_HEIGHT_EST = 188;
+const EDITOR_WIDTH = 340;
+const EDITOR_HEIGHT_EST = 216;
 
 export function PageAnnotationLayer({
   bookId,
@@ -419,7 +422,7 @@ export function PageAnnotationLayer({
           kind: 'note',
           x: Math.min(0.84, Math.max(0.02, pt.x)),
           y: Math.min(0.88, Math.max(0.02, pt.y)),
-          size: 'M',
+          size: getPreferredNoteSize(),
           tiltDeg: deterministicNoteTilt(id),
           text: '',
         },
@@ -845,7 +848,7 @@ export function PageAnnotationLayer({
             }}
           >
             <span
-              className="font-note block select-none whitespace-pre-wrap break-words leading-tight"
+              className="font-note block select-none whitespace-pre-wrap break-words leading-[1.12]"
               style={{
                 color: ann.color,
                 fontSize: `${computeScaledNoteFontPx(payload.size, width)}px`,
@@ -1015,26 +1018,36 @@ export function PageAnnotationLayer({
                 className="font-note w-full resize-y bg-[var(--paper)] px-3.5 pt-3 pb-2 leading-snug placeholder:text-[var(--ink-muted)]/60 focus:outline-none"
                 style={{
                   color: selectedNote.color,
-                  fontSize: `${NOTE_SIZE_BASE_PX[selectedPayload.size]}px`,
+                  fontSize: `${Math.max(12, NOTE_SIZE_BASE_PX[selectedPayload.size] ?? 19)}px`,
                 }}
               />
 
-              {/* Clean Footer Bar (sizes, inks, delete, reliable Save button) */}
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="flex items-center gap-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5 text-[11px]">
-                    {(['S', 'M', 'L'] as const).map((sz) => (
+              {/* Clean 2-row Footer Tray (sizes + inks, delete + Save) */}
+              <div className="flex flex-col gap-2 border-t border-[var(--border)] bg-[var(--canvas)] px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className="flex items-center gap-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5 text-[10.5px]"
+                    role="group"
+                    aria-label="Note text size"
+                  >
+                    {NOTE_SIZES.map((sz) => (
                       <button
-                        key={sz}
+                        key={sz.id}
                         type="button"
-                        onClick={() => commitNotePatch(selectedNote, { size: sz })}
-                        className={`rounded-[3px] px-1.5 py-0.5 font-semibold ${
-                          selectedPayload.size === sz
+                        title={sz.label}
+                        aria-label={sz.label}
+                        aria-pressed={selectedPayload.size === sz.id}
+                        onClick={() => {
+                          setPreferredNoteSize(sz.id);
+                          commitNotePatch(selectedNote, { size: sz.id });
+                        }}
+                        className={`rounded-[3px] px-1.5 py-0.5 font-semibold transition-colors ${
+                          selectedPayload.size === sz.id
                             ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                             : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
                         }`}
                       >
-                        {sz}
+                        {sz.id}
                       </button>
                     ))}
                   </div>
@@ -1058,7 +1071,7 @@ export function PageAnnotationLayer({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     title="Delete note"
