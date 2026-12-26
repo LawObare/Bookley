@@ -73,12 +73,14 @@ export interface NormalizedPoint {
 }
 
 export type NoteSize = '2XS' | 'XS' | 'S' | 'M' | 'L' | 'XL';
+export type NoteFontId = 'brush' | 'ballpoint' | 'neat' | 'margin' | 'cursive' | 'scrawl';
 
 export interface NotePayload {
   kind: 'note';
   x: number;
   y: number;
   size: NoteSize;
+  font?: NoteFontId;
   tiltDeg: number;
   text: string;
 }
