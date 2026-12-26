@@ -1,0 +1,1663 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bookley — UI Mockup Studio (Pure 2-Space)</title>
+  <link rel="icon" type="image/png" href="../../public/favicon-32x32.png" />
+  <!-- Note: In the real Bookley app, Fraunces Variable, Figtree, Caveat Brush, and Phosphor Icons are bundled 100% offline via @fontsource and @phosphor-icons/react. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Caveat+Brush&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css" />
+  <style>
+    @font-face {
+      font-family: 'Mustard Comics';
+      src: local('Mustard Comics'), url('../../src/assets/fonts/MustardComics.otf') format('opentype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* Analogous Warm Jewel (338°–350° Berry-Plum) on Warm Alabaster — Light */
+      --paper: #FCFBFA;
+      --canvas: #FAF8F7;
+      --desk: #F2EEEC;
+      --border: #E4DDD9;
+      --border-strong: #CEC3BF;
+      --ink: #231A1D;
+      --ink-secondary: #504448;
+      --ink-muted: #6E6166;
+      --primary: #BE185D;
+      --primary-hover: #9D174D;
+      --primary-ink: #FFFFFF;
+      --primary-tint: #FBE8F0;
+      --plum: #881337;
+      --shelf-back: #2A1D1F;
+      --shelf-ceiling: #1C1315;
+      --shelf-side: #352426;
+      --shelf-floor: #53393C;
+      --shelf-wood: #463032;
+      --shelf-lip: #362426;
+      --error: #C62828;
+
+      /* Minor Third (1.20) Type Scale */
+      --text-xs: 0.833rem;
+      --text-base: 1rem;
+      --text-lg: 1.2rem;
+      --text-xl: 1.44rem;
+      --text-2xl: 1.728rem;
+      --text-3xl: 2.074rem;
+
+      /* Fonts */
+      --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+      --font-ui: 'Nunito', system-ui, -apple-system, sans-serif;
+      --font-note: 'Caveat Brush', cursive;
+
+      /* Fountain Pen Inks & Archival Highlighters */
+      --ink-blueblack: #263B5E;
+      --hl-amber: #F2D27A;
+      --hl-rose: #F2B6C6;
+
+      /* Studio bar */
+      --studio-bg: #161415;
+      --studio-bar: #1F1C1D;
+      --studio-border: #332D2F;
+      --studio-text: #F3EEEC;
+      --studio-muted: #A99DA1;
+    }
+
+    [data-theme="dark"] {
+      --desk: #141213;
+      --canvas: #1C191A;
+      --paper: #242021;
+      --border: #332D2F;
+      --border-strong: #4A4043;
+      --ink: #F3EEEC;
+      --ink-secondary: #D4CBCE;
+      --ink-muted: #A99DA1;
+      --primary: #F472B6;
+      --primary-hover: #F9A8D4;
+      --primary-ink: #190B12;
+      --primary-tint: #311924;
+      --plum: #FB7185;
+      --shelf-back: #191113;
+      --shelf-ceiling: #100B0C;
+      --shelf-side: #25191B;
+      --shelf-floor: #3D292C;
+      --shelf-wood: #312123;
+      --shelf-lip: #26181A;
+      --error: #EF6C6C;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: var(--font-ui); background: var(--studio-bg); color: var(--studio-text); }
+    button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+    /* ---- Studio Switcher Bar ---- */
+    .studio-bar {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 10px 20px; background: var(--studio-bar); border-bottom: 1px solid var(--studio-border);
+      flex-wrap: wrap;
+    }
+    .studio-title { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--studio-muted); }
+    .studio-title strong { font-family: var(--font-display); font-weight: 700; font-size: 16px; color: var(--studio-text); }
+    .studio-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .studio-tab { padding: 6px 12px; font-size: 13px; color: var(--studio-muted); border-radius: 6px; }
+    .studio-tab:hover { color: var(--studio-text); background: rgba(255,255,255,0.06); }
+    .studio-tab.active { color: #FFFFFF; background: #BE185D; font-weight: 600; }
+
+    .studio-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .studio-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12.5px;
+      color: var(--studio-text); border: 1px solid var(--studio-border); border-radius: 6px;
+    }
+    .studio-btn:hover { background: rgba(255,255,255,0.06); }
+    .studio-btn.active { border-color: #F472B6; color: #F472B6; background: rgba(244,114,182,0.12); }
+    .studio-note { text-align: center; padding: 7px 16px; font-size: 12px; color: var(--studio-muted); border-bottom: 1px solid rgba(255,255,255,0.04); }
+
+    /* ---- Stage ---- */
+    .stage { padding: 24px; min-height: calc(100vh - 90px); display: flex; justify-content: center; align-items: flex-start; transition: filter 200ms ease; }
+    .stage.grayscale { filter: grayscale(1); }
+    .view { display: none; width: 100%; max-width: 1280px; }
+    .view.active { display: block; }
+
+    /* ---- Full-Width Library Shell (No Sidebar, No Bottom Nav) ---- */
+    .app-frame {
+      background: var(--canvas); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+      min-height: 700px; display: flex; flex-direction: column;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.42);
+    }
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      padding: 14px 28px; background: var(--paper); border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .brand-mark { display: flex; align-items: center; gap: 10px; }
+    .brand-wordmark {
+      font-family: 'Mustard Comics', var(--font-display);
+      font-weight: 400; font-size: 36px; line-height: 1; letter-spacing: 0.01em; color: var(--ink);
+    }
+    .top-center { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .top-right { display: flex; align-items: center; gap: 8px; }
+
+    .search-input {
+      display: flex; align-items: center; gap: 8px; padding: 7px 12px; width: 220px;
+      background: var(--canvas); border: 1px solid var(--border); border-radius: 7px;
+      color: var(--ink-muted); font-size: 13.5px;
+    }
+    .search-input input { border: none; background: transparent; color: var(--ink); font: inherit; width: 100%; outline: none; }
+    .filter-tabs { display: flex; gap: 18px; }
+    .filter-tab {
+      font-size: 14px; font-weight: 500; color: var(--ink-muted);
+      padding: 6px 0; border-bottom: 2px solid transparent;
+    }
+    .filter-tab.active { color: var(--ink); border-bottom-color: var(--primary); font-weight: 600; }
+
+    .view-toggle {
+      display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--canvas);
+    }
+    .view-toggle button {
+      padding: 7px 10px; font-size: 16px; color: var(--ink-muted); display: inline-flex; align-items: center;
+    }
+    .view-toggle button.active { background: var(--primary-tint); color: var(--primary); }
+
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 8px 16px; border-radius: 7px;
+      background: var(--primary); color: var(--primary-ink);
+      font-size: 13.5px; font-weight: 600; transition: background 140ms;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .icon-btn {
+      width: 38px; height: 38px; border-radius: 7px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 18px; color: var(--ink-secondary);
+    }
+    .icon-btn:hover { background: var(--desk); color: var(--ink); }
+    .icon-btn.bookmarked { color: var(--primary); }
+
+    /* Circular Progress Ring */
+    .ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .ring svg { transform: rotate(-90deg); display: block; }
+    .ring-track { fill: none; stroke: var(--border-strong); }
+    .ring-fill { fill: none; stroke: var(--primary); stroke-linecap: round; }
+    .ring-label { position: absolute; font-family: var(--font-ui); font-weight: 600; color: var(--ink); }
+
+    /* Physical Book Cover */
+    .phys-cover {
+      position: relative; flex-shrink: 0; aspect-ratio: 2 / 3; border-radius: 2px 5px 5px 2px;
+      box-shadow: 0 12px 26px rgba(35, 26, 29, 0.2), 0 2px 6px rgba(35, 26, 29, 0.1);
+      cursor: pointer;
+    }
+    .phys-cover > svg { width: 100%; height: 100%; display: block; border-radius: 2px 5px 5px 2px; }
+    .phys-cover::before {
+      content: ""; position: absolute; inset: 0 auto 0 0; width: 10px; z-index: 2; border-radius: 2px 0 0 2px;
+      background: linear-gradient(90deg, rgba(0,0,0,0.26) 0%, rgba(255,255,255,0.16) 40%, rgba(0,0,0,0.06) 75%, transparent 100%);
+      pointer-events: none;
+    }
+    .phys-cover::after {
+      content: ""; position: absolute; top: 3px; bottom: 3px; right: -4px; width: 4px; border-radius: 0 2px 2px 0;
+      background: repeating-linear-gradient(90deg, #EDE7E4 0px, #EDE7E4 1px, #D3C9C5 1px, #D3C9C5 2px);
+      pointer-events: none;
+    }
+
+    /* Library Body */
+    .lib-body { width: 100%; max-width: 1180px; margin: 0 auto; padding: 32px 32px 48px; flex: 1; }
+    .lib-meta-row {
+      display: flex; align-items: baseline; justify-content: space-between;
+      margin-bottom: 22px;
+    }
+    .lib-heading {
+      font-family: var(--font-display);
+      font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.015em;
+    }
+    .lib-count { font-size: 13px; color: var(--ink-muted); }
+
+    /* Mode A: Categorized & Customizable Wooden Bookshelf + Click-Only 3D Turn-to-Cover */
+    .bookshelf-wrap { display: flex; flex-direction: column; gap: 30px; }
+    .shelf-group { display: flex; flex-direction: column; gap: 8px; }
+    .shelf-group-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 4px; }
+    .shelf-clean-title { font-family: var(--font-display); font-size: 17px; font-weight: 600; color: var(--ink); }
+    .shelf-group-count { font-size: 12px; color: var(--ink-muted); }
+    .shelf-unit {
+      position: relative;
+      background: var(--shelf-back); border-radius: 8px; overflow: visible;
+      border: 1px solid rgba(0,0,0,0.25);
+      box-shadow: inset 0 16px 30px rgba(0,0,0,0.38);
+    }
+    .shelf-interior {
+      position: absolute; inset: 0 0 26px 0; overflow: hidden;
+      border-radius: 7px 7px 0 0; pointer-events: none;
+    }
+    .shelf-ceiling {
+      position: absolute; top: 0; left: 0; right: 0; height: 18px;
+      background-color: var(--shelf-ceiling);
+      background-image: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.36) 100%);
+      clip-path: polygon(0 0, 100% 0, calc(100% - 34px) 100%, 34px 100%);
+    }
+    .shelf-side-l {
+      position: absolute; top: 0; bottom: 0; left: 0; width: 34px;
+      background-color: var(--shelf-side);
+      background-image: linear-gradient(90deg, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.34) 100%);
+      clip-path: polygon(0 0, 100% 18px, 100% calc(100% - 38px), 0 100%);
+    }
+    .shelf-side-r {
+      position: absolute; top: 0; bottom: 0; right: 0; width: 34px;
+      background-color: var(--shelf-side);
+      background-image: linear-gradient(270deg, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.34) 100%);
+      clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 calc(100% - 38px));
+    }
+    .shelf-back-ao {
+      position: absolute; top: 18px; bottom: 38px; left: 34px; right: 34px;
+      box-shadow: inset 0 10px 18px rgba(0,0,0,0.34), inset 10px 0 16px rgba(0,0,0,0.22), inset -10px 0 16px rgba(0,0,0,0.22), inset 0 -6px 10px rgba(0,0,0,0.22);
+    }
+    .shelf-floor {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 38px;
+      background-color: var(--shelf-floor);
+      background-image: linear-gradient(180deg, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0.08) 38%, rgba(255,255,255,0.08) 100%);
+      clip-path: polygon(34px 0, calc(100% - 34px) 0, 100% 100%, 0 100%);
+    }
+    .shelf-glow {
+      display: none; pointer-events: none; position: absolute; inset: 0 0 auto 0; height: 126px;
+      border-radius: 8px 8px 0 0;
+      background: radial-gradient(ellipse 75% 90% at 50% 0%, rgba(253,230,138,0.22) 0%, rgba(253,230,138,0.06) 55%, transparent 100%);
+    }
+    [data-theme="dark"] .shelf-glow.is-on { display: block; }
+    .shelf-row {
+      display: flex; align-items: flex-end; gap: 6px;
+      padding: 36px 46px 14px; min-height: 252px; position: relative;
+      perspective: 1800px;
+      perspective-origin: 50% 32%;
+    }
+    .shelf-ledge {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      height: 26px; background: var(--shelf-wood); border-radius: 0 0 7px 7px;
+      border-top: 2px solid rgba(255,255,255,0.08);
+      border-bottom: 4px solid var(--shelf-lip);
+      box-shadow: 0 6px 14px rgba(0,0,0,0.24);
+    }
+    .shelf-plaque {
+      font-family: var(--font-display); font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.16em;
+      padding: 1px 12px; border-radius: 3px;
+      background: var(--plaque-bg, linear-gradient(180deg, #E2C57E 0%, #B89146 100%));
+      border: 1px solid var(--plaque-border, #7C5D24);
+      color: var(--plaque-text, #2A1C0A);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .shelf-decor-group {
+      margin-left: auto; display: flex; align-items: flex-end; gap: 8px; align-self: flex-end; flex-shrink: 0;
+    }
+    .shelf-prop {
+      flex-shrink: 0; align-self: flex-end; cursor: grab;
+      filter: drop-shadow(0 6px 4px rgba(0, 0, 0, 0.42));
+      transition: transform 150ms ease, opacity 150ms ease;
+    }
+    .shelf-prop:hover { transform: translateY(-2px); }
+    .shelf-prop:active { cursor: grabbing; }
+    .shelf-prop.is-dragging, .b3d-slot.is-dragging { opacity: 0.42; }
+    .shelf-unit.is-drop-target { box-shadow: inset 0 16px 30px rgba(0,0,0,0.38), inset 0 0 0 2px rgba(190, 24, 93, 0.65); }
+    .drop-line {
+      width: 3px; height: 196px; flex-shrink: 0; align-self: flex-end; border-radius: 999px;
+      background: var(--primary); box-shadow: 0 0 8px rgba(190, 24, 93, 0.45); pointer-events: none;
+    }
+    .shelf-picker {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--canvas); color: var(--ink-secondary);
+      font-family: var(--font-ui); font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .shelf-picker:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .shelf-decor-group svg, .shelf-prop svg { flex-shrink: 0; display: block; }
+
+    /* Customize Shelf Modal */
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: rgba(0,0,0,0.48); align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.is-open { display: flex; }
+    .customize-modal {
+      width: 100%; max-width: 560px; max-height: 88vh; overflow: hidden;
+      display: flex; flex-direction: column; border-radius: 12px;
+      background: var(--paper); color: var(--ink); border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.42);
+    }
+    .cm-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; border-bottom: 1px solid var(--border); }
+    .cm-head h2 { font-family: var(--font-display); font-size: 20px; font-weight: 600; }
+    .cm-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
+    .cm-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); margin-bottom: 10px; display: flex; justify-content: space-between; }
+    .wood-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+    .wood-swatch-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px;
+      border-radius: 8px; border: 1px solid var(--border); font-size: 11.5px; font-weight: 500;
+    }
+    .wood-swatch-btn.active { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+    .wood-chip { width: 100%; height: 32px; border-radius: 4px; overflow: hidden; display: flex; align-items: flex-end; border: 1px solid rgba(0,0,0,0.18); }
+    .wood-chip > span { width: 100%; height: 11px; display: block; }
+    .decor-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .decor-pick-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px;
+      padding: 10px 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: #2A1D1F; color: #FAF8F7; font-size: 11px; font-weight: 500; min-height: 86px;
+    }
+    .decor-pick-btn.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); background: #3B232C; }
+    .decor-pick-btn .d-art { height: 50px; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+    .cm-foot { display: flex; justify-content: flex-end; padding: 12px 22px; border-top: 1px solid var(--border); }
+
+    .b3d-slot {
+      position: relative;
+      height: var(--h, 192px);
+      width: var(--t, 42px);
+      flex-shrink: 0;
+      transform-style: preserve-3d;
+      cursor: pointer;
+      z-index: 1;
+      transition: width 460ms cubic-bezier(0.23,1,0.32,1), margin 460ms cubic-bezier(0.23,1,0.32,1);
+    }
+    .b3d-slot.is-selected {
+      z-index: 20;
+      width: 136px;
+      margin: 0 14px;
+    }
+
+    .b3d-obj {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      transform: translate3d(0, 0, -68px) rotateY(90deg);
+      transition: transform 520ms cubic-bezier(0.23,1,0.32,1);
+    }
+    .b3d-slot.is-selected .b3d-obj {
+      transform: translate3d(16px, -8px, 32px) rotateY(34deg);
+    }
+
+    .b3d-face {
+      position: absolute;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .b3d-spine {
+      left: calc(var(--t, 42px) / -2);
+      top: calc(var(--h, 192px) / -2);
+      width: var(--t, 42px);
+      height: var(--h, 192px);
+      transform: translateX(-68px) rotateY(-90deg);
+      border-radius: 3px 3px 0 0;
+      background: linear-gradient(90deg, rgba(255,255,255,0.16) 0%, transparent 22%, transparent 72%, rgba(0,0,0,0.24) 100%), var(--c);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 3px;
+      color: var(--ink-c);
+    }
+    .b3d-spine::before {
+      content: ""; position: absolute; top: 0; left: 3px; right: 3px; height: 3px;
+      background: rgba(232,225,221,0.75); border-radius: 2px 2px 0 0;
+    }
+    .b3d-spine-title {
+      writing-mode: vertical-rl;
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 500;
+      max-height: 132px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      margin-top: 4px;
+    }
+    .b3d-spine-author {
+      writing-mode: vertical-rl;
+      font-family: var(--font-ui);
+      font-size: 8px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+    .b3d-front {
+      left: -68px;
+      top: calc(var(--h, 192px) / -2);
+      width: 136px;
+      height: var(--h, 192px);
+      transform: translateZ(calc(var(--t, 42px) / 2));
+      border-radius: 2px 5px 5px 2px;
+      overflow: hidden;
+      background: var(--c);
+      color: var(--ink-c);
+      box-shadow: none;
+      transition: box-shadow 420ms ease;
+    }
+    .b3d-slot.is-selected .b3d-front {
+      box-shadow: 0 14px 28px rgba(0,0,0,0.38);
+    }
+    .b3d-front > svg { width: 100%; height: 100%; display: block; }
+    .b3d-front-ring {
+      position: absolute; right: 6px; bottom: 6px;
+      background: var(--paper); border-radius: 50%; padding: 2px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.22);
+    }
+    .b3d-back {
+      left: -68px;
+      top: calc(var(--h, 192px) / -2);
+      width: 136px;
+      height: var(--h, 192px);
+      transform: translateZ(calc(var(--t, 42px) / -2)) rotateY(180deg);
+      background: var(--c);
+      border-radius: 4px;
+    }
+    .b3d-edge-right {
+      left: calc((var(--t, 42px) - 4px) / -2);
+      top: calc((var(--h, 192px) - 6px) / -2);
+      width: calc(var(--t, 42px) - 4px);
+      height: calc(var(--h, 192px) - 6px);
+      transform: translateX(67px) rotateY(90deg);
+      background: repeating-linear-gradient(90deg, #f6f1e4 0 1.2px, #e2d9c4 1.2px 2.4px);
+    }
+    .b3d-edge-top {
+      left: -67px;
+      top: calc((var(--t, 42px) - 4px) / -2);
+      width: 134px;
+      height: calc(var(--t, 42px) - 4px);
+      transform: translateY(calc(var(--h, 192px) / -2 + 3px)) rotateX(90deg);
+      background: repeating-linear-gradient(90deg, #f6f1e4 0 1.2px, #e2d9c4 1.2px 2.4px);
+    }
+    .ghost-btn {
+      padding: 8px 14px; border-radius: 7px; border: 1px solid var(--border-strong);
+      font-size: 13.5px; font-weight: 500; color: var(--ink-secondary);
+    }
+    .ghost-btn:hover { background: var(--desk); color: var(--ink); }
+
+    /* Mode B: Cover Grid (5 columns on wide desktop) */
+    .cover-grid { display: none; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 32px 24px; }
+    .lib-frame.mode-grid .bookshelf-wrap { display: none; }
+    .lib-frame.mode-grid .cover-grid { display: grid; }
+    .grid-card { display: flex; flex-direction: column; gap: 10px; }
+    .grid-card-cover-wrap { position: relative; }
+    .grid-ring-badge {
+      position: absolute; bottom: 8px; right: 10px;
+      background: var(--paper); border-radius: 50%; padding: 2px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+    }
+    .grid-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; }
+    .grid-title {
+      font-family: var(--font-display);
+      font-size: 15px; font-weight: 600; line-height: 1.25;
+    }
+    .grid-author { font-size: 12.5px; color: var(--ink-muted); margin-top: 2px; }
+
+    /* Empty Library State */
+    .empty-state { display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 90px 24px; gap: 14px; flex: 1; }
+    .empty-state h2 {
+      font-family: var(--font-display);
+      font-size: var(--text-3xl); font-weight: 700; letter-spacing: -0.02em;
+    }
+    .empty-state p { max-width: 360px; color: var(--ink-muted); font-size: 15px; line-height: 1.5; margin-bottom: 6px; }
+    .lib-frame.is-empty .lib-body { display: none; }
+    .lib-frame.is-empty .empty-state { display: flex; }
+
+    /* Filter hiding helper */
+    [data-filtered-out="true"] { display: none !important; }
+
+    /* ==================== VIEW 2: FULL-SCREEN OPEN BOOK READER ==================== */
+    .reader-frame {
+      position: relative; background: var(--desk); color: var(--ink); min-height: 760px;
+      border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 14px 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.42);
+    }
+    .reader-topbar { display: flex; align-items: center; justify-content: space-between; height: 42px; padding: 0 6px; margin-bottom: 8px; }
+    .reader-top-left, .reader-top-right { display: flex; align-items: center; gap: 6px; }
+    .reader-book-title {
+      font-family: var(--font-display);
+      font-size: 15.5px; font-weight: 600; margin-left: 6px;
+    }
+    .book-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 590px; }
+    .open-book {
+      display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 1180px); height: 610px;
+      position: relative; border-radius: 4px;
+      box-shadow: 0 22px 48px rgba(35, 26, 29, 0.2), 0 2px 8px rgba(35, 26, 29, 0.08);
+    }
+    .open-book::before, .open-book::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 8px; z-index: 2; pointer-events: none; }
+    .open-book::before { left: -7px; background: repeating-linear-gradient(90deg, var(--border) 0 1px, var(--paper) 1px 3px); border-radius: 2px 0 0 2px; }
+    .open-book::after { right: -7px; background: repeating-linear-gradient(90deg, var(--paper) 0 2px, var(--border) 2px 3px); border-radius: 0 2px 2px 0; }
+    .book-page { background: var(--paper); padding: 44px 52px 34px; position: relative; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+    .book-page.left { border-radius: 3px 0 0 3px; background-image: linear-gradient(90deg, transparent 84%, rgba(35,26,29,0.04) 95%, rgba(35,26,29,0.12) 100%); }
+    .book-page.right { border-radius: 0 3px 3px 0; background-image: linear-gradient(90deg, rgba(35,26,29,0.11) 0%, rgba(35,26,29,0.03) 7%, transparent 18%); }
+    [data-theme="dark"] .book-page.left { background-image: linear-gradient(90deg, transparent 84%, rgba(0,0,0,0.25) 95%, rgba(0,0,0,0.48) 100%); }
+    [data-theme="dark"] .book-page.right { background-image: linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 7%, transparent 18%); }
+    .running-head { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); margin-bottom: 18px; display: flex; justify-content: space-between; }
+    .page-prose { font-family: var(--font-display); font-size: 15.2px; line-height: 1.88; color: var(--ink); flex: 1; }
+    .page-prose h3 { font-size: 21px; font-weight: 500; margin-bottom: 14px; }
+    .page-prose p { margin-bottom: 18px; }
+    .folio { font-size: 12px; color: var(--ink-muted); text-align: center; }
+
+    .hl-rose { background: var(--hl-rose); padding: 1px 3px; border-radius: 3px; color: #231A1D; }
+    [data-theme="dark"] .hl-rose { background: rgba(242, 182, 198, 0.28); color: var(--ink); }
+    .hand-circle { position: relative; display: inline-block; padding: 0 5px; }
+    .hand-circle svg { position: absolute; inset: -6px -8px; width: calc(100% + 16px); height: calc(100% + 12px); pointer-events: none; }
+    .hand-strike { position: relative; display: inline-block; color: var(--ink-muted); }
+    .hand-strike svg { position: absolute; left: -2px; right: -2px; top: 48%; width: calc(100% + 4px); height: 8px; pointer-events: none; }
+    .interlinear-note { position: relative; display: inline-block; margin: -6px 0 10px 28px; transform: rotate(-0.8deg); font-family: var(--font-note); font-size: 19px; color: var(--ink-blueblack); }
+    [data-theme="dark"] .interlinear-note { color: #93C5FD; }
+    .note-microbar {
+      display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; margin-bottom: 4px;
+      background: var(--canvas); border: 1px solid var(--border); border-radius: 6px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.14); font-family: var(--font-ui); font-size: 11px; color: var(--ink-muted); transform: rotate(0.8deg);
+    }
+    .size-btn { padding: 2px 5px; border-radius: 3px; font-weight: 600; }
+    .size-btn.active { background: var(--primary-tint); color: var(--primary); }
+    .ink-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid transparent; }
+    .ink-dot.active { border-color: var(--ink); }
+    .page-ribbon { position: absolute; top: 0; right: 38px; width: 22px; height: 52px; z-index: 4; }
+    .page-curl-hint {
+      position: absolute; right: 0; bottom: 0; width: 40px; height: 40px;
+      background: linear-gradient(315deg, var(--desk) 48%, rgba(35,26,29,0.12) 50%, var(--paper) 64%);
+      box-shadow: -3px -3px 10px rgba(0,0,0,0.08);
+    }
+
+    .reader-bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 10px; }
+    .writing-dock {
+      display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(35,26,29,0.12);
+    }
+    .dock-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink-secondary); }
+    .dock-btn:hover { background: var(--desk); color: var(--ink); }
+    .dock-btn.active { background: var(--primary); color: var(--primary-ink); }
+    .scrubber-row { display: flex; align-items: center; gap: 14px; width: min(100%, 520px); font-size: 12.5px; color: var(--ink-muted); }
+    .scrubber-track { flex: 1; height: 2px; background: var(--border-strong); position: relative; }
+    .scrubber-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 42%; background: var(--primary); }
+    .scrubber-thumb { position: absolute; left: 42%; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); transform: translate(-50%, -50%); }
+
+    /* In-Book Notes / Contents / Bookmarks Drawer */
+    .reader-drawer {
+      display: none; position: absolute; top: 0; right: 0; bottom: 0; width: 340px;
+      background: var(--paper); border-left: 1px solid var(--border); z-index: 20; flex-direction: column;
+    }
+    .reader-frame.show-drawer .reader-drawer { display: flex; }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 0; border-bottom: 1px solid var(--border); }
+    .drawer-tabs { display: flex; gap: 18px; }
+    .drawer-tab { font-size: 13.5px; font-weight: 500; color: var(--ink-muted); padding-bottom: 12px; border-bottom: 2px solid transparent; }
+    .drawer-tab.active { color: var(--ink); border-bottom-color: var(--primary); }
+    .drawer-list { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-item { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: baseline; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .drawer-pg { font-size: 12px; color: var(--ink-muted); text-align: right; }
+    .drawer-quote { font-family: var(--font-display); font-size: 13.5px; line-height: 1.48; color: var(--ink); }
+    .drawer-hand { font-family: var(--font-note); font-size: 17px; color: var(--ink-blueblack); }
+    [data-theme="dark"] .drawer-hand { color: #93C5FD; }
+
+    .settings-popover {
+      display: none; position: absolute; top: 54px; right: 18px; width: 276px;
+      background: var(--paper); border: 1px solid var(--border); border-radius: 8px;
+      padding: 16px; z-index: 30; box-shadow: 0 16px 36px rgba(0,0,0,0.2); flex-direction: column; gap: 12px;
+    }
+    .reader-frame.show-settings .settings-popover { display: flex; }
+    .pop-group { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .pop-group:last-child { border-bottom: none; padding-bottom: 0; }
+    .pop-label { font-size: 12px; font-weight: 500; color: var(--ink-muted); }
+    .seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .seg-row.three { grid-template-columns: 1fr 1fr 1fr; }
+    .seg-btn { padding: 6px; font-size: 12px; border-radius: 5px; border: 1px solid var(--border); color: var(--ink-secondary); text-align: center; }
+    .seg-btn.active { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); font-weight: 600; }
+
+    /* ==================== VIEW 3: MOBILE ANDROID (NO BOTTOM NAV) ==================== */
+    .mobile-suite { display: grid; grid-template-columns: repeat(3, minmax(0, 340px)); justify-content: center; gap: 28px; }
+    .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .phone-caption { font-size: 13px; color: var(--studio-muted); }
+    .phone-frame {
+      width: 336px; height: 690px; border-radius: 30px; border: 8px solid #262123; overflow: hidden;
+      background: var(--canvas); color: var(--ink); display: flex; flex-direction: column; position: relative;
+      box-shadow: 0 22px 50px rgba(0,0,0,0.45);
+    }
+    .phone-status { height: 24px; padding: 0 18px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ink-muted); background: var(--paper); }
+    .m-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px 10px; border-bottom: 1px solid var(--border); background: var(--paper); }
+    .m-filter-row { display: flex; gap: 16px; padding: 8px 16px 0; border-bottom: 1px solid var(--border); background: var(--canvas); }
+    .m-filter-row .filter-tab { font-size: 13px; padding-bottom: 8px; }
+    .m-shelf-row { display: flex; align-items: flex-end; gap: 4px; padding: 24px 22px 10px; min-height: 206px; position: relative; }
+    .phone-frame .shelf-ceiling {
+      height: 12px;
+      clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 18px 100%);
+    }
+    .phone-frame .shelf-side-l {
+      width: 18px;
+      clip-path: polygon(0 0, 100% 12px, 100% calc(100% - 26px), 0 100%);
+    }
+    .phone-frame .shelf-side-r {
+      width: 18px;
+      clip-path: polygon(0 12px, 100% 0, 100% 100%, 0 calc(100% - 26px));
+    }
+    .phone-frame .shelf-back-ao {
+      top: 12px; bottom: 26px; left: 18px; right: 18px;
+    }
+    .phone-frame .shelf-floor {
+      height: 26px;
+      clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 100%, 0 100%);
+    }
+    .spine {
+      position: relative; flex-shrink: 0; border-radius: 3px 3px 0 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      padding: 10px 2px;
+      background-image: linear-gradient(90deg, rgba(255,255,255,0.16) 0%, transparent 24%, transparent 72%, rgba(0,0,0,0.24) 100%);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+    }
+    .spine::before {
+      content: ""; position: absolute; top: 0; left: 3px; right: 3px; height: 2.5px;
+      background: rgba(232,225,221,0.75); border-radius: 2px 2px 0 0;
+    }
+    .spine-title {
+      writing-mode: vertical-rl; font-family: var(--font-display); font-weight: 500;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1;
+    }
+    .shelf-plant { filter: drop-shadow(0 5px 4px rgba(0,0,0,0.45)); flex-shrink: 0; }
+    .m-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 14px; padding: 16px; overflow: hidden; }
+    .m-reader-desk { flex: 1; background: var(--desk); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .m-page { flex: 1; background: var(--paper); border-radius: 3px; padding: 24px 20px 16px; position: relative; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 16px rgba(0,0,0,0.1); }
+    .m-dock { display: flex; justify-content: space-around; align-items: center; background: var(--paper); border: 1px solid var(--border); border-radius: 10px; padding: 5px 4px; }
+    .m-dock .dock-btn { padding: 8px 10px; font-size: 16px; }
+
+    @media (max-width: 1100px) {
+      .cover-grid { grid-template-columns: repeat(2, 1fr); }
+      .mobile-suite { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Studio Switcher -->
+  <header class="studio-bar">
+    <div class="studio-title">
+      <strong>Bookley</strong>
+      <span>Pure 2-Space Mockup · Library + Reader</span>
+    </div>
+    <nav class="studio-tabs" aria-label="Mockup Views">
+      <button class="studio-tab active" data-view="library">1. Library (Desktop)</button>
+      <button class="studio-tab" data-view="reader">2. Open Book Reader</button>
+      <button class="studio-tab" data-view="mobile">3. Mobile Android (3 Views)</button>
+    </nav>
+    <div class="studio-controls">
+      <button class="studio-btn" id="btn-theme"><i class="ph ph-moon"></i><span>Dark Mode</span></button>
+      <button class="studio-btn" id="btn-gray"><i class="ph ph-circle-half"></i><span>Grayscale</span></button>
+      <button class="studio-btn" id="btn-empty"><i class="ph ph-tray"></i><span>Empty State</span></button>
+      <button class="studio-btn" id="btn-drawer" style="display:none"><i class="ph ph-sidebar-simple"></i><span>In-Book Notes</span></button>
+      <button class="studio-btn" id="btn-settings" style="display:none"><i class="ph ph-sliders-horizontal"></i><span>Settings</span></button>
+    </div>
+  </header>
+  <div class="studio-note">
+    Zero left sidebar · Zero bottom tab bar · Just <strong>Library</strong> (Bookshelf &amp; Cover Grid + circular progress rings) and <strong>Open Book Reader</strong> (with in-book Notes drawer).
+  </div>
+
+  <!-- Reusable SVG Symbols: Logo + Book Covers -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="bookley-icon" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="14" fill="#881337"/>
+        <rect x="6" y="6" width="52" height="52" rx="10" fill="none" stroke="rgba(250,248,247,0.18)" stroke-width="1.5"/>
+        <path d="M14 21 C20 18, 27 19, 32 23 C37 19, 44 18, 50 21 L50 45 C44 42, 37 43, 32 47 C27 43, 20 42, 14 45 Z" fill="#FAF8F7"/>
+        <line x1="32" y1="23" x2="32" y2="47" stroke="#881337" stroke-width="1.5" opacity="0.32"/>
+        <path d="M28.5 6 L35.5 6 L35.5 31 L32 27.5 L28.5 31 Z" fill="#BE185D"/>
+      </symbol>
+
+      <symbol id="cover-bringhurst" viewBox="0 0 200 300">
+        <rect width="200" height="300" fill="#F5F0E9"/>
+        <rect width="200" height="8" fill="#881337"/>
+        <g stroke="#E2DAD4" stroke-width="1"><line x1="28" y1="0" x2="28" y2="300"/><line x1="100" y1="0" x2="100" y2="300"/><line x1="172" y1="0" x2="172" y2="300"/><line x1="0" y1="88" x2="200" y2="88"/><line x1="0" y1="196" x2="200" y2="196"/></g>
+        <text x="28" y="42" font-family="Figtree, sans-serif" font-size="9" letter-spacing="1.8" fill="#6E6166">ROBERT BRINGHURST</text>
+        <text x="28" y="168" font-family="Fraunces, Georgia, serif" font-size="92" font-weight="600" fill="#BE185D" letter-spacing="-3">Aa</text>
+        <line x1="28" y1="196" x2="172" y2="196" stroke="#231A1D" stroke-width="2"/>
+        <text x="28" y="222" font-family="Fraunces, Georgia, serif" font-size="17" font-weight="600" fill="#231A1D">The Elements</text>
+        <text x="28" y="242" font-family="Fraunces, Georgia, serif" font-size="17" font-weight="600" fill="#231A1D">of Typographic</text>
+        <text x="28" y="262" font-family="Fraunces, Georgia, serif" font-size="17" font-weight="600" fill="#231A1D">Style</text>
+      </symbol>
+
+      <symbol id="cover-pattern" viewBox="0 0 200 300">
+        <rect width="200" height="300" fill="#4A2B2E"/>
+        <rect x="16" y="16" width="168" height="268" fill="none" stroke="#E8CDD1" stroke-width="1" opacity="0.35"/>
+        <g fill="none" stroke="#F8EAEB" stroke-width="1.6"><path d="M40 190 V120 A60 60 0 0 1 160 120 V190"/><path d="M58 190 V126 A42 42 0 0 1 142 126 V190" stroke="#F472B6" stroke-width="2.2"/><path d="M76 190 V132 A24 24 0 0 1 124 132 V190"/><line x1="28" y1="190" x2="172" y2="190"/></g>
+        <text x="100" y="42" text-anchor="middle" font-family="Figtree, sans-serif" font-size="8.5" letter-spacing="2" fill="#E8CDD1">CHRISTOPHER ALEXANDER</text>
+        <text x="100" y="232" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="20" font-weight="500" fill="#FCFBFA">A Pattern</text>
+        <text x="100" y="256" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="20" font-weight="500" fill="#FCFBFA">Language</text>
+      </symbol>
+
+      <symbol id="cover-calvino" viewBox="0 0 200 300">
+        <rect width="200" height="300" fill="#231D30"/>
+        <circle cx="100" cy="128" r="56" fill="none" stroke="#C4B5FD" stroke-width="1" opacity="0.45"/>
+        <circle cx="100" cy="128" r="36" fill="none" stroke="#F472B6" stroke-width="1" stroke-dasharray="3 4" opacity="0.65"/>
+        <path d="M100 54 L106 122 L174 128 L106 134 L100 202 L94 134 L26 128 L94 122 Z" fill="none" stroke="#FAF8F7" stroke-width="1.2" opacity="0.8"/>
+        <circle cx="100" cy="128" r="5" fill="#F472B6"/>
+        <text x="100" y="242" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="21" font-style="italic" fill="#FAF8F7">Invisible Cities</text>
+        <text x="100" y="266" text-anchor="middle" font-family="Figtree, sans-serif" font-size="9.5" letter-spacing="2" fill="#D4CBCE">ITALO CALVINO</text>
+      </symbol>
+
+      <symbol id="cover-ddia" viewBox="0 0 200 300">
+        <rect width="200" height="300" fill="#282224"/>
+        <g stroke="#F472B6" stroke-width="1.6" fill="none" opacity="0.86"><polygon points="100,58 148,86 100,114 52,86"/><polygon points="52,86 100,114 100,162 52,134" stroke="#E8C27A" opacity="0.7"/><polygon points="148,86 100,114 100,162 148,134" opacity="0.6"/></g>
+        <circle cx="100" cy="58" r="4" fill="#F472B6"/><circle cx="100" cy="114" r="4.5" fill="#FAF8F7"/>
+        <line x1="24" y1="196" x2="176" y2="196" stroke="#42393C" stroke-width="1.5"/>
+        <text x="24" y="220" font-family="Fraunces, Georgia, serif" font-size="16" font-weight="500" fill="#FAF8F7">Designing Data-</text>
+        <text x="24" y="240" font-family="Fraunces, Georgia, serif" font-size="16" font-weight="500" fill="#FAF8F7">Intensive Applications</text>
+        <text x="24" y="268" font-family="Figtree, sans-serif" font-size="9.5" letter-spacing="1.4" fill="#A99DA1">MARTIN KLEPPMANN</text>
+      </symbol>
+
+      <symbol id="cover-axler" viewBox="0 0 200 300">
+        <rect width="200" height="300" fill="#881337"/>
+        <g stroke="rgba(250,248,247,0.18)" stroke-width="1"><line x1="40" y1="40" x2="40" y2="180"/><line x1="80" y1="40" x2="80" y2="180"/><line x1="120" y1="40" x2="120" y2="180"/><line x1="160" y1="40" x2="160" y2="180"/><line x1="24" y1="60" x2="176" y2="60"/><line x1="24" y1="100" x2="176" y2="100"/><line x1="24" y1="140" x2="176" y2="140"/></g>
+        <line x1="56" y1="160" x2="146" y2="70" stroke="#FAF8F7" stroke-width="2.5" stroke-linecap="round"/>
+        <polyline points="132,70 146,70 146,84" fill="none" stroke="#FAF8F7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="56" y1="160" x2="136" y2="132" stroke="#F2D27A" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="56" cy="160" r="4" fill="#F472B6"/>
+        <text x="24" y="220" font-family="Fraunces, Georgia, serif" font-size="18.5" font-weight="600" fill="#FAF8F7">Linear Algebra</text>
+        <text x="24" y="243" font-family="Fraunces, Georgia, serif" font-size="18.5" font-weight="600" fill="#FAF8F7">Done Right</text>
+        <text x="24" y="269" font-family="Figtree, sans-serif" font-size="9.5" letter-spacing="1.6" fill="#F4D3DC">SHELDON AXLER</text>
+      </symbol>
+    </defs>
+  </svg>
+
+  <main class="stage" id="stage">
+
+    <!-- ==================== VIEW 1: FULL-WIDTH LIBRARY ==================== -->
+    <section class="view active" id="view-library">
+      <div class="app-frame lib-frame" id="lib-frame">
+        <!-- Single Minimal Top Bar (Zero Sidebar, Zero Bottom Nav) -->
+        <header class="top-bar">
+          <span class="brand-wordmark">Bookley</span>
+
+          <div class="top-center">
+            <div class="search-input"><i class="ph ph-magnifying-glass"></i><input type="text" id="lib-search" placeholder="Search shelf..." aria-label="Search shelf" /></div>
+            <div class="filter-tabs" role="tablist" aria-label="Filter books">
+              <button class="filter-tab active" data-filter="all">All</button>
+              <button class="filter-tab" data-filter="reading">Reading</button>
+              <button class="filter-tab" data-filter="finished">Finished</button>
+            </div>
+            <select id="shelf-picker" class="shelf-picker" aria-label="Filter by shelf">
+              <option value="all">All Shelves</option>
+              <option value="design">Design &amp; Craft</option>
+              <option value="coding">Coding &amp; Classics</option>
+            </select>
+          </div>
+
+          <div class="top-right">
+            <div class="view-toggle" aria-label="Library view mode">
+              <button class="active" id="btn-mode-shelf" title="Standing Bookshelf"><i class="ph ph-books"></i></button>
+              <button id="btn-mode-grid" title="Cover Grid"><i class="ph ph-squares-four"></i></button>
+            </div>
+            <button class="icon-btn" id="btn-customize-shelf" title="Customize shelves" aria-label="Customize shelves"><i class="ph ph-paint-brush"></i></button>
+            <button class="icon-btn" id="bar-theme" aria-label="Toggle dark mode"><i class="ph ph-moon"></i></button>
+            <button class="icon-btn" title="Export / Import backup" aria-label="Backup"><i class="ph ph-export"></i></button>
+            <button class="btn-primary"><i class="ph ph-plus"></i><span>Add PDF</span></button>
+          </div>
+        </header>
+
+        <div class="lib-body">
+          <div class="lib-meta-row">
+            <h1 class="lib-heading" id="lib-heading">All Books</h1>
+            <span class="lib-count" id="lib-count">12 books · click to turn · drag books &amp; props</span>
+          </div>
+
+          <!-- Mode A: Categorized & Customizable Wooden Bookshelves + Click-Only 3D Turn-to-Cover -->
+          <div class="bookshelf-wrap" id="wooden-shelves">
+            <div class="shelf-group" id="shelf-group-1">
+              <div class="shelf-group-head">
+                <span class="shelf-clean-title" data-clean-label="1" style="display:none">Design &amp; Craft</span>
+                <span class="shelf-group-count">6 books</span>
+              </div>
+              <div class="shelf-unit">
+                <div class="shelf-interior" aria-hidden="true">
+                  <div class="shelf-ceiling"></div>
+                  <div class="shelf-side-l"></div>
+                  <div class="shelf-side-r"></div>
+                  <div class="shelf-back-ao"></div>
+                  <div class="shelf-floor"></div>
+                </div>
+                <div class="shelf-glow is-on"></div>
+                <div class="shelf-row" id="shelf-row-1"></div>
+                <div class="shelf-ledge"><span class="shelf-plaque" data-plaque="1">Design &amp; Craft</span></div>
+              </div>
+            </div>
+
+            <div class="shelf-group" id="second-shelf">
+              <div class="shelf-group-head">
+                <span class="shelf-clean-title" data-clean-label="2" style="display:none">Coding &amp; Classics</span>
+                <span class="shelf-group-count">6 books</span>
+              </div>
+              <div class="shelf-unit">
+                <div class="shelf-interior" aria-hidden="true">
+                  <div class="shelf-ceiling"></div>
+                  <div class="shelf-side-l"></div>
+                  <div class="shelf-side-r"></div>
+                  <div class="shelf-back-ao"></div>
+                  <div class="shelf-floor"></div>
+                </div>
+                <div class="shelf-glow is-on"></div>
+                <div class="shelf-row" id="shelf-row-2"></div>
+                <div class="shelf-ledge"><span class="shelf-plaque" data-plaque="2">Coding &amp; Classics</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode B: Clean Cover Grid with Circular Progress Rings -->
+          <div class="cover-grid">
+            <div class="grid-card" data-shelf="reading">
+              <div class="grid-card-cover-wrap" data-jump="reader">
+                <div class="phys-cover"><svg><use href="#cover-bringhurst"/></svg></div>
+                <div class="grid-ring-badge"><div class="ring" style="width:42px; height:42px;"><svg width="42" height="42" viewBox="0 0 42 42"><circle class="ring-track" cx="21" cy="21" r="17" stroke-width="3.5"/><circle class="ring-fill" cx="21" cy="21" r="17" stroke-width="3.5" stroke-dasharray="106.8" stroke-dashoffset="61.9"/></svg><span class="ring-label" style="font-size:10px">42%</span></div></div>
+              </div>
+              <div class="grid-meta"><div><div class="grid-title">The Elements of Typographic Style</div><div class="grid-author">Robert Bringhurst</div></div><button class="icon-btn" style="width:28px; height:28px;"><i class="ph ph-dots-three-vertical"></i></button></div>
+            </div>
+
+            <div class="grid-card" data-shelf="reading">
+              <div class="grid-card-cover-wrap" data-jump="reader">
+                <div class="phys-cover"><svg><use href="#cover-pattern"/></svg></div>
+                <div class="grid-ring-badge"><div class="ring" style="width:42px; height:42px;"><svg width="42" height="42" viewBox="0 0 42 42"><circle class="ring-track" cx="21" cy="21" r="17" stroke-width="3.5"/><circle class="ring-fill" cx="21" cy="21" r="17" stroke-width="3.5" stroke-dasharray="106.8" stroke-dashoffset="51.3"/></svg><span class="ring-label" style="font-size:10px">52%</span></div></div>
+              </div>
+              <div class="grid-meta"><div><div class="grid-title">A Pattern Language</div><div class="grid-author">Christopher Alexander</div></div><button class="icon-btn" style="width:28px; height:28px;"><i class="ph ph-dots-three-vertical"></i></button></div>
+            </div>
+
+            <div class="grid-card" data-shelf="finished">
+              <div class="grid-card-cover-wrap" data-jump="reader">
+                <div class="phys-cover"><svg><use href="#cover-calvino"/></svg></div>
+                <div class="grid-ring-badge"><div class="ring" style="width:42px; height:42px;"><svg width="42" height="42" viewBox="0 0 42 42"><circle class="ring-track" cx="21" cy="21" r="17" stroke-width="3.5"/><circle class="ring-fill" cx="21" cy="21" r="17" stroke-width="3.5" stroke-dasharray="106.8" stroke-dashoffset="0"/></svg><span class="ring-label" style="font-size:9px">100%</span></div></div>
+              </div>
+              <div class="grid-meta"><div><div class="grid-title">Invisible Cities</div><div class="grid-author">Italo Calvino</div></div><button class="icon-btn" style="width:28px; height:28px;"><i class="ph ph-dots-three-vertical"></i></button></div>
+            </div>
+
+            <div class="grid-card" data-shelf="reading">
+              <div class="grid-card-cover-wrap" data-jump="reader">
+                <div class="phys-cover"><svg><use href="#cover-ddia"/></svg></div>
+                <div class="grid-ring-badge"><div class="ring" style="width:42px; height:42px;"><svg width="42" height="42" viewBox="0 0 42 42"><circle class="ring-track" cx="21" cy="21" r="17" stroke-width="3.5"/><circle class="ring-fill" cx="21" cy="21" r="17" stroke-width="3.5" stroke-dasharray="106.8" stroke-dashoffset="76.9"/></svg><span class="ring-label" style="font-size:10px">28%</span></div></div>
+              </div>
+              <div class="grid-meta"><div><div class="grid-title">Designing Data-Intensive Applications</div><div class="grid-author">Martin Kleppmann</div></div><button class="icon-btn" style="width:28px; height:28px;"><i class="ph ph-dots-three-vertical"></i></button></div>
+            </div>
+
+            <div class="grid-card" data-shelf="unread">
+              <div class="grid-card-cover-wrap" data-jump="reader">
+                <div class="phys-cover"><svg><use href="#cover-axler"/></svg></div>
+              </div>
+              <div class="grid-meta"><div><div class="grid-title">Linear Algebra Done Right</div><div class="grid-author">Sheldon Axler</div></div><button class="icon-btn" style="width:28px; height:28px;"><i class="ph ph-dots-three-vertical"></i></button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty State -->
+        <div class="empty-state">
+          <svg width="200" height="156" viewBox="0 0 200 156" fill="none" aria-hidden="true">
+            <ellipse cx="100" cy="138" rx="70" ry="11" fill="var(--desk)"/>
+            <rect x="38" y="98" width="124" height="9" rx="2" fill="var(--border)" stroke="var(--ink)" stroke-width="1.5"/>
+            <rect x="48" y="50" width="22" height="48" rx="2" fill="#881337" stroke="var(--ink)" stroke-width="1.5"/>
+            <rect x="74" y="38" width="18" height="60" rx="2" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+            <path d="M80 38 v14 l3 -2.5 l3 2.5 v-14" fill="#BE185D"/>
+            <rect x="98" y="54" width="22" height="44" rx="2" transform="rotate(-11 98 98)" fill="var(--desk)" stroke="var(--ink)" stroke-width="1.5"/>
+            <line x1="138" y1="74" x2="156" y2="74" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="147" y1="65" x2="147" y2="83" stroke="#BE185D" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <h2>Your shelf is quiet</h2>
+          <p>Drop a PDF anywhere or choose a book from your device to begin reading.</p>
+          <button class="btn-primary"><i class="ph ph-plus"></i>Add PDF</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: FULL-SCREEN OPEN BOOK READER ==================== -->
+    <section class="view" id="view-reader">
+      <div class="reader-frame" id="reader-frame">
+        <div class="reader-topbar">
+          <div class="reader-top-left">
+            <button class="icon-btn" data-jump="library" aria-label="Back to library"><i class="ph ph-arrow-left"></i></button>
+            <span class="reader-book-title">The Elements of Typographic Style</span>
+          </div>
+          <div class="reader-top-right">
+            <button class="icon-btn" aria-label="Search in book"><i class="ph ph-magnifying-glass"></i></button>
+            <button class="icon-btn" id="reader-drawer-toggle" aria-label="Contents, bookmarks and notes"><i class="ph ph-list-bullets"></i></button>
+            <button class="icon-btn bookmarked" aria-label="Remove bookmark"><i class="ph-fill ph-bookmark-simple"></i></button>
+            <button class="icon-btn" id="reader-settings-toggle" aria-label="Settings"><i class="ph ph-sliders-horizontal"></i></button>
+          </div>
+        </div>
+
+        <div class="book-stage">
+          <div class="open-book">
+            <div class="book-page left">
+              <div>
+                <div class="running-head"><span>Rhythm &amp; Proportion</span><span>Chapter II</span></div>
+                <div class="page-prose">
+                  <h3>2.1 Horizontal Motion</h3>
+                  <p>
+                    Typography exists to honor content. Like oratory, music, and dance, it unfolds in space and time;
+                    <span class="hl-rose">the grid is a quiet scaffolding</span> that lets the reader move effortlessly across every line.
+                  </p>
+                  <div class="interlinear-note">
+                    <div class="note-microbar">
+                      <button class="size-btn active">S</button><button class="size-btn">M</button><button class="size-btn">L</button>
+                      <span style="width:1px;height:14px;background:var(--border)"></span>
+                      <span class="ink-dot active" style="background:#263B5E"></span>
+                      <span class="ink-dot" style="background:#A8244D"></span>
+                      <span class="ink-dot" style="background:#2F5D46"></span>
+                      <span class="ink-dot" style="background:#4A4346"></span>
+                      <span class="ink-dot" style="background:#7A4E2D"></span>
+                      <span style="width:1px;height:14px;background:var(--border)"></span>
+                      <i class="ph ph-trash" style="font-size:13px;color:var(--error)"></i>
+                    </div><br/>
+                    ↑ Core thesis — compare with Bringhurst's 1.20 scale!
+                  </div>
+                  <p>
+                    In a well-balanced page,
+                    <span class="hand-circle">optical margin<svg viewBox="0 0 120 34" preserveAspectRatio="none"><path d="M8,18 C12,4 95,2 112,15 C118,26 85,32 45,30 C16,28 4,24 10,14" fill="none" stroke="#A8244D" stroke-width="2" stroke-linecap="round"/></svg></span>
+                    alignment matters far more than rigid arithmetic. Beginners often assume
+                    <span class="hand-strike">wider margins waste space<svg viewBox="0 0 160 10" preserveAspectRatio="none"><path d="M2,6 Q48,2 96,6 T158,4" fill="none" stroke="#A8244D" stroke-width="2.1" stroke-linecap="round"/></svg></span>
+                    when in truth calm edges anchor the eye.
+                  </p>
+                </div>
+              </div>
+              <div class="folio">130</div>
+            </div>
+            <div class="book-page right">
+              <svg class="page-ribbon" viewBox="0 0 22 52"><path d="M0 0 H22 V52 L11 42 L0 52 Z" fill="var(--primary)"/></svg>
+              <div>
+                <div class="running-head"><span>131</span><span>Elements of Typographic Style</span></div>
+                <div class="page-prose">
+                  <p>Choose your proportions with care. A Minor Third (1:1.20) builds quiet, readable hierarchy suitable for sustained study—letting headings rise gently above the body text without shouting across the page.</p>
+                  <p>On a sheet of warm stock, ink settles gently into the fibers. Nothing competes with the author's voice: not borders, not ornament, and never unnecessary color.</p>
+                  <p style="color:var(--ink-muted); font-style:italic; margin-top:26px;">“Letters are things, not pictures of things.”</p>
+                </div>
+              </div>
+              <div class="folio">131</div>
+              <div class="page-curl-hint"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="reader-bottom">
+          <div class="writing-dock">
+            <button class="dock-btn"><i class="ph ph-hand-pointing"></i><span>Read</span></button>
+            <button class="dock-btn active"><i class="ph ph-note-pencil"></i><span>Note</span></button>
+            <button class="dock-btn"><i class="ph ph-highlighter-circle"></i><span>Highlight</span></button>
+            <button class="dock-btn"><i class="ph ph-scribble-loop"></i><span>Markup</span></button>
+            <button class="dock-btn"><i class="ph ph-pen-nib"></i><span>Pen</span></button>
+            <button class="dock-btn"><i class="ph ph-eraser"></i><span>Eraser</span></button>
+          </div>
+          <div class="scrubber-row">
+            <span>130–131</span>
+            <div class="scrubber-track"><div class="scrubber-fill"></div><div class="scrubber-thumb"></div></div>
+            <span>312</span>
+          </div>
+        </div>
+
+        <div class="settings-popover">
+          <div class="pop-group"><span class="pop-label">Theme</span><div class="seg-row"><button class="seg-btn active" id="pop-light">Light</button><button class="seg-btn" id="pop-dark">Dark</button></div></div>
+          <div class="pop-group"><span class="pop-label">Dark Paper Mode</span><div class="seg-row three"><button class="seg-btn active">Smart</button><button class="seg-btn">Sepia</button><button class="seg-btn">Original</button></div></div>
+          <div class="pop-group"><span class="pop-label">Page Layout (Desktop)</span><div class="seg-row"><button class="seg-btn active">Two-Page</button><button class="seg-btn">Single</button></div></div>
+          <div class="pop-group"><span class="pop-label">Page Turn</span><div class="seg-row"><button class="seg-btn active">Soft Fold</button><button class="seg-btn">3D Curl</button></div></div>
+          <div class="pop-group"><span class="pop-label">Page-Turn Sound</span><div class="seg-row"><button class="seg-btn active">Off</button><button class="seg-btn">Rustle</button></div></div>
+        </div>
+
+        <!-- All Notes / Highlights / Bookmarks Live Right Inside the Book -->
+        <aside class="reader-drawer">
+          <div class="drawer-head">
+            <div class="drawer-tabs"><button class="drawer-tab">Contents</button><button class="drawer-tab">Bookmarks</button><button class="drawer-tab active">Notes</button></div>
+            <button class="icon-btn" id="drawer-close" aria-label="Close drawer"><i class="ph ph-x"></i></button>
+          </div>
+          <div class="drawer-list">
+            <div class="drawer-item"><span class="drawer-pg">p. 130</span><span class="drawer-quote"><span class="hl-rose">“the grid is a quiet scaffolding”</span></span></div>
+            <div class="drawer-item"><span class="drawer-pg">p. 130</span><span class="drawer-hand">Compare with 1.20 scale!</span></div>
+            <div class="drawer-item"><span class="drawer-pg">p. 131</span><span class="drawer-quote" style="font-style:italic">Chapter 4 — Structural Forms</span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: MOBILE ANDROID (3 VIEWS, ZERO BOTTOM NAV) ==================== -->
+    <section class="view" id="view-mobile">
+      <div class="mobile-suite">
+        <!-- Phone 1: Mobile Library — Standing Bookshelf -->
+        <div class="phone-wrap">
+          <div class="phone-frame">
+            <div class="phone-status"><span>9:41</span><span>Offline</span></div>
+            <div class="m-header">
+              <span class="brand-wordmark" style="font-size:28px">Bookley</span>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <div class="view-toggle"><button class="active" style="padding:5px 7px"><i class="ph ph-books"></i></button><button style="padding:5px 7px"><i class="ph ph-squares-four"></i></button></div>
+                <button class="btn-primary" style="padding:6px 10px; font-size:12.5px"><i class="ph ph-plus"></i></button>
+              </div>
+            </div>
+            <div class="m-filter-row">
+              <button class="filter-tab active">All</button>
+              <button class="filter-tab">Reading</button>
+              <button class="filter-tab">Finished</button>
+            </div>
+            <div style="flex:1; padding:16px 12px; display:flex; flex-direction:column; gap:18px; overflow:hidden;">
+              <div class="shelf-unit">
+                <div class="shelf-interior" aria-hidden="true">
+                  <div class="shelf-ceiling"></div>
+                  <div class="shelf-side-l"></div>
+                  <div class="shelf-side-r"></div>
+                  <div class="shelf-back-ao"></div>
+                  <div class="shelf-floor"></div>
+                </div>
+                <div class="m-shelf-row">
+                  <div class="spine" style="width:36px; height:164px; background-color:#F5F0E9; color:#231A1D;"><span class="spine-title" style="font-size:10.5px; max-height:118px;">Typographic Style</span></div>
+                  <div class="spine" style="width:42px; height:172px; background-color:#4A2B2E; color:#FAF8F7;"><span class="spine-title" style="font-size:10.5px; max-height:118px;">A Pattern Language</span></div>
+                  <div class="spine" style="width:28px; height:152px; background-color:#231D30; color:#FAF8F7;"><span class="spine-title" style="font-size:10px; max-height:110px;">Invisible Cities</span></div>
+                  <div class="spine" style="width:46px; height:174px; background-color:#282224; color:#FAF8F7;"><span class="spine-title" style="font-size:10px; max-height:120px;">Data-Intensive Apps</span></div>
+                  <div class="spine" style="width:34px; height:160px; background-color:#881337; color:#FAF8F7;"><span class="spine-title" style="font-size:10px; max-height:114px;">Linear Algebra</span></div>
+                  <div class="spine" style="width:30px; height:156px; background-color:#DFD4CF; color:#231A1D;"><span class="spine-title" style="font-size:10px; max-height:112px;">On Photography</span></div>
+                </div>
+                <div class="shelf-ledge"></div>
+              </div>
+              <div class="shelf-unit">
+                <div class="shelf-interior" aria-hidden="true">
+                  <div class="shelf-ceiling"></div>
+                  <div class="shelf-side-l"></div>
+                  <div class="shelf-side-r"></div>
+                  <div class="shelf-back-ao"></div>
+                  <div class="shelf-floor"></div>
+                </div>
+                <div class="m-shelf-row">
+                  <div class="spine" style="width:36px; height:160px; background-color:#6D283E; color:#FAF8F7;"><span class="spine-title" style="font-size:10.5px; max-height:114px;">Poetics of Space</span></div>
+                  <div class="spine" style="width:40px; height:168px; background-color:#5A4338; color:#FAF8F7;"><span class="spine-title" style="font-size:10.5px; max-height:118px;">Everyday Things</span></div>
+                  <div class="spine" style="width:32px; height:152px; background-color:#F0E5E9; color:#231A1D;"><span class="spine-title" style="font-size:10px; max-height:110px;">Ficciones</span></div>
+                  <div class="spine" style="width:38px; height:164px; background-color:#2F2528; color:#FAF8F7;"><span class="spine-title" style="font-size:10px; max-height:114px;">Meditations</span></div>
+                  <svg class="shelf-plant" width="44" height="54" viewBox="0 0 60 72" fill="none" style="margin-left:auto"><path d="M30 42 C24 26, 18 16, 16 12 C22 18, 28 28, 30 42 Z" fill="#5D7D69"/><path d="M30 42 C32 24, 34 10, 32 6 C36 16, 36 28, 30 42 Z" fill="#71947E"/><path d="M30 42 C38 26, 44 18, 48 16 C42 24, 36 32, 30 42 Z" fill="#4E6D5A"/><polygon points="16,42 44,42 40,72 20,72" fill="#7C5357"/><rect x="14" y="38" width="32" height="6" rx="2" fill="#926367"/></svg>
+                </div>
+                <div class="shelf-ledge"></div>
+              </div>
+            </div>
+          </div>
+          <span class="phone-caption">Mobile Library — Standing Bookshelf (Full Height)</span>
+        </div>
+
+        <!-- Phone 2: Mobile Library — Cover Grid -->
+        <div class="phone-wrap">
+          <div class="phone-frame">
+            <div class="phone-status"><span>9:41</span><span>Offline</span></div>
+            <div class="m-header">
+              <span class="brand-wordmark" style="font-size:28px">Bookley</span>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <div class="view-toggle"><button style="padding:5px 7px"><i class="ph ph-books"></i></button><button class="active" style="padding:5px 7px"><i class="ph ph-squares-four"></i></button></div>
+                <button class="btn-primary" style="padding:6px 10px; font-size:12.5px"><i class="ph ph-plus"></i></button>
+              </div>
+            </div>
+            <div class="m-filter-row">
+              <button class="filter-tab active">All</button>
+              <button class="filter-tab">Reading</button>
+              <button class="filter-tab">Finished</button>
+            </div>
+            <div class="m-grid">
+              <div>
+                <div class="grid-card-cover-wrap"><div class="phys-cover"><svg><use href="#cover-bringhurst"/></svg></div><div class="grid-ring-badge"><div class="ring" style="width:36px; height:36px;"><svg width="36" height="36" viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="14" stroke-width="3"/><circle class="ring-fill" cx="18" cy="18" r="14" stroke-width="3" stroke-dasharray="87.96" stroke-dashoffset="51"/></svg><span class="ring-label" style="font-size:9px">42%</span></div></div></div>
+                <div class="grid-title" style="font-size:13px; margin-top:8px;">Typographic Style</div>
+              </div>
+              <div>
+                <div class="grid-card-cover-wrap"><div class="phys-cover"><svg><use href="#cover-pattern"/></svg></div><div class="grid-ring-badge"><div class="ring" style="width:36px; height:36px;"><svg width="36" height="36" viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="14" stroke-width="3"/><circle class="ring-fill" cx="18" cy="18" r="14" stroke-width="3" stroke-dasharray="87.96" stroke-dashoffset="42.2"/></svg><span class="ring-label" style="font-size:9px">52%</span></div></div></div>
+                <div class="grid-title" style="font-size:13px; margin-top:8px;">A Pattern Language</div>
+              </div>
+              <div>
+                <div class="grid-card-cover-wrap"><div class="phys-cover"><svg><use href="#cover-calvino"/></svg></div><div class="grid-ring-badge"><div class="ring" style="width:36px; height:36px;"><svg width="36" height="36" viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="14" stroke-width="3"/><circle class="ring-fill" cx="18" cy="18" r="14" stroke-width="3" stroke-dasharray="87.96" stroke-dashoffset="0"/></svg><span class="ring-label" style="font-size:8px">100%</span></div></div></div>
+                <div class="grid-title" style="font-size:13px; margin-top:8px;">Invisible Cities</div>
+              </div>
+              <div>
+                <div class="grid-card-cover-wrap"><div class="phys-cover"><svg><use href="#cover-axler"/></svg></div></div>
+                <div class="grid-title" style="font-size:13px; margin-top:8px;">Linear Algebra</div>
+              </div>
+            </div>
+          </div>
+          <span class="phone-caption">Mobile Library — Cover Grid (Circular Rings)</span>
+        </div>
+
+        <!-- Phone 3: Mobile Single-Page Reader -->
+        <div class="phone-wrap">
+          <div class="phone-frame">
+            <div class="phone-status" style="background:var(--desk)"><span>9:41</span><span>130 / 312</span></div>
+            <div class="m-reader-desk">
+              <div class="m-page">
+                <svg class="page-ribbon" viewBox="0 0 22 52" style="width:18px; height:40px; right:20px;"><path d="M0 0 H22 V52 L11 42 L0 52 Z" fill="var(--primary)"/></svg>
+                <div>
+                  <div class="running-head" style="font-size:9.5px"><span>Rhythm &amp; Proportion</span><span>Ch. II</span></div>
+                  <div class="page-prose" style="font-size:13.8px; line-height:1.78;">
+                    <h3 style="font-size:17px">2.1 Horizontal Motion</h3>
+                    <p>Typography exists to honor content. <span class="hl-rose">The grid is a quiet scaffolding</span> that lets the reader move effortlessly across every line.</p>
+                    <div class="interlinear-note" style="font-size:17px; margin:-4px 0 8px 10px;">↑ Compare with 1.20 scale</div>
+                    <p>In a well-balanced page, optical margin alignment matters far more than rigid arithmetic. Calm edges anchor the eye and reward long reading.</p>
+                    <p>Choose your proportions with care. A Minor Third builds quiet, readable hierarchy suitable for sustained study.</p>
+                  </div>
+                </div>
+                <div class="folio">130</div>
+              </div>
+              <div class="m-dock">
+                <button class="dock-btn"><i class="ph ph-hand-pointing"></i></button>
+                <button class="dock-btn active"><i class="ph ph-note-pencil"></i></button>
+                <button class="dock-btn"><i class="ph ph-highlighter-circle"></i></button>
+                <button class="dock-btn"><i class="ph ph-pen-nib"></i></button>
+                <button class="dock-btn"><i class="ph ph-eraser"></i></button>
+              </div>
+            </div>
+          </div>
+          <span class="phone-caption">Mobile Reader (8px edge margin, single page)</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Customize Shelf Modal -->
+  <div class="modal-backdrop" id="customize-modal" aria-hidden="true">
+    <div class="customize-modal" role="dialog" aria-modal="true" aria-label="Customize Shelves">
+      <div class="cm-head">
+        <h2>Customize Shelves</h2>
+        <button class="icon-btn" id="cm-close" aria-label="Close"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="cm-body">
+        <div>
+          <div class="cm-label">Wood Finish</div>
+          <div class="wood-grid" id="wood-picker"></div>
+        </div>
+        <div class="seg-row">
+          <div>
+            <div class="cm-label">Label Style</div>
+            <div class="seg-row">
+              <button class="seg-btn active" id="lbl-plaque">Brass Plaque</button>
+              <button class="seg-btn" id="lbl-clean">Heading</button>
+            </div>
+          </div>
+          <div>
+            <div class="cm-label">Dark Mode Glow</div>
+            <button class="seg-btn active" id="glow-toggle" style="width:100%">Evening Lamp Glow: On</button>
+          </div>
+        </div>
+        <div>
+          <div class="cm-label"><span>Plants (Shelf 1 · up to 3 items)</span><span id="decor-count">2 / 3</span></div>
+          <div class="decor-grid" id="decor-plants"></div>
+        </div>
+        <div>
+          <div class="cm-label">Reading Objects</div>
+          <div class="decor-grid" id="decor-objects"></div>
+        </div>
+      </div>
+      <div class="cm-foot">
+        <button class="btn-primary" id="cm-done">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll('.studio-tab');
+    const views = document.querySelectorAll('.view');
+    const stage = document.getElementById('stage');
+    const btnTheme = document.getElementById('btn-theme');
+    const btnGray = document.getElementById('btn-gray');
+    const btnEmpty = document.getElementById('btn-empty');
+    const btnDrawer = document.getElementById('btn-drawer');
+    const btnSettings = document.getElementById('btn-settings');
+    const libFrame = document.getElementById('lib-frame');
+    const readerFrame = document.getElementById('reader-frame');
+
+    function showView(target) {
+      tabs.forEach(t => t.classList.toggle('active', t.dataset.view === target));
+      views.forEach(v => v.classList.toggle('active', v.id === 'view-' + target));
+      btnEmpty.style.display = target === 'library' ? 'inline-flex' : 'none';
+      btnDrawer.style.display = target === 'reader' ? 'inline-flex' : 'none';
+      btnSettings.style.display = target === 'reader' ? 'inline-flex' : 'none';
+    }
+
+    tabs.forEach(tab => tab.addEventListener('click', () => showView(tab.dataset.view)));
+    document.querySelectorAll('[data-jump]').forEach(el => el.addEventListener('click', () => showView(el.dataset.jump)));
+
+    function setTheme(dark) {
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      btnTheme.classList.toggle('active', dark);
+      btnTheme.querySelector('span').textContent = dark ? 'Light Mode' : 'Dark Mode';
+      btnTheme.querySelector('i').className = dark ? 'ph ph-sun' : 'ph ph-moon';
+      document.getElementById('bar-theme').querySelector('i').className = dark ? 'ph ph-sun' : 'ph ph-moon';
+      document.getElementById('pop-light').classList.toggle('active', !dark);
+      document.getElementById('pop-dark').classList.toggle('active', dark);
+    }
+
+    btnTheme.addEventListener('click', () => setTheme(document.documentElement.getAttribute('data-theme') !== 'dark'));
+    document.getElementById('bar-theme').addEventListener('click', () => setTheme(document.documentElement.getAttribute('data-theme') !== 'dark'));
+    document.getElementById('pop-light').addEventListener('click', () => setTheme(false));
+    document.getElementById('pop-dark').addEventListener('click', () => setTheme(true));
+
+    btnGray.addEventListener('click', () => btnGray.classList.toggle('active', stage.classList.toggle('grayscale')));
+    btnEmpty.addEventListener('click', () => btnEmpty.classList.toggle('active', libFrame.classList.toggle('is-empty')));
+
+    document.getElementById('btn-mode-shelf').addEventListener('click', (e) => {
+      libFrame.classList.remove('mode-grid');
+      e.currentTarget.classList.add('active');
+      document.getElementById('btn-mode-grid').classList.remove('active');
+    });
+    document.getElementById('btn-mode-grid').addEventListener('click', (e) => {
+      libFrame.classList.add('mode-grid');
+      e.currentTarget.classList.add('active');
+      document.getElementById('btn-mode-shelf').classList.remove('active');
+    });
+
+    // All 5 Wood Finishes & 11 Offline Decor SVGs
+    const WOOD_THEMES = {
+      mahogany: { label: 'Mahogany', back: '#2A1D1F', ceiling: '#1C1315', side: '#352426', floor: '#53393C', wood: '#463032', lip: '#362426', plaqueBg: 'linear-gradient(180deg, #E2C57E 0%, #B89146 100%)', plaqueBorder: '#7C5D24', plaqueText: '#2A1C0A' },
+      oak: { label: 'Oak', back: '#4E3C2A', ceiling: '#382A1D', side: '#74563A', floor: '#B68C61', wood: '#A67C52', lip: '#805C38', plaqueBg: 'linear-gradient(180deg, #F0DEC0 0%, #CBB082 100%)', plaqueBorder: '#7D633A', plaqueText: '#2B2012' },
+      walnut: { label: 'Walnut', back: '#261D17', ceiling: '#1A130F', side: '#3B2A20', floor: '#6A4E3B', wood: '#5C4332', lip: '#402D21', plaqueBg: 'linear-gradient(180deg, #E2C57E 0%, #B89146 100%)', plaqueBorder: '#7C5D24', plaqueText: '#2A1C0A' },
+      chalk: { label: 'Chalk', back: '#DFD9D4', ceiling: '#C9C1BC', side: '#EBE5E0', floor: '#FAF7F4', wood: '#F4F0EC', lip: '#CEC6C0', plaqueBg: 'linear-gradient(180deg, #3A3234 0%, #231A1D 100%)', plaqueBorder: '#161113', plaqueText: '#FAF8F7' },
+      charcoal: { label: 'Charcoal', back: '#1C1B1D', ceiling: '#121113', side: '#28262A', floor: '#3E3B40', wood: '#333135', lip: '#232225', plaqueBg: 'linear-gradient(180deg, #D9C398 0%, #A98E5C 100%)', plaqueBorder: '#695736', plaqueText: '#1D1710' },
+    };
+
+    const DECOR_CATALOG = [
+      { id: 'snake-plant', label: 'Snake Plant', group: 'plants', svg: `<svg width="46" height="60" viewBox="0 0 60 72" fill="none"><path d="M30 42 C24 26, 18 16, 16 12 C22 18, 28 28, 30 42 Z" fill="#5D7D69"/><path d="M30 42 C32 24, 34 10, 32 6 C36 16, 36 28, 30 42 Z" fill="#71947E"/><path d="M30 42 C38 26, 44 18, 48 16 C42 24, 36 32, 30 42 Z" fill="#4E6D5A"/><polygon points="16,42 44,42 40,72 20,72" fill="#9C5F5B"/><rect x="14" y="38" width="32" height="6" rx="2" fill="#B2726E"/></svg>` },
+      { id: 'pothos', label: 'Trailing Pothos', group: 'plants', svg: `<svg width="48" height="66" viewBox="0 0 60 80" fill="none" style="margin-bottom:-18px;z-index:4;"><path d="M24 38 C16 48, 20 62, 14 74" stroke="#4F7358" stroke-width="2.2" stroke-linecap="round"/><path d="M38 38 C46 50, 40 60, 44 68" stroke="#4F7358" stroke-width="2" stroke-linecap="round"/><ellipse cx="18" cy="48" rx="6" ry="4" transform="rotate(-25 18 48)" fill="#6E9976"/><ellipse cx="18" cy="60" rx="5.5" ry="3.8" transform="rotate(20 18 60)" fill="#5C8564"/><ellipse cx="14" cy="72" rx="5" ry="3.5" transform="rotate(-15 14 72)" fill="#7AA882"/><ellipse cx="44" cy="52" rx="5.5" ry="3.8" transform="rotate(25 44 52)" fill="#6E9976"/><ellipse cx="43" cy="64" rx="5" ry="3.5" transform="rotate(-20 43 64)" fill="#5C8564"/><circle cx="24" cy="24" r="9" fill="#6E9976"/><circle cx="36" cy="22" r="8" fill="#5C8564"/><circle cx="30" cy="18" r="7" fill="#7AA882"/><polygon points="16,30 44,30 41,54 19,54" fill="#E8DED6"/><rect x="14" y="27" width="32" height="5" rx="2" fill="#F4EDE7"/></svg>` },
+      { id: 'cactus', label: 'Mini Cactus', group: 'plants', svg: `<svg width="38" height="52" viewBox="0 0 48 64" fill="none"><rect x="18" y="10" width="12" height="30" rx="6" fill="#5E8C68"/><path d="M18 28 H13 A4 4 0 0 1 9 24 V19" stroke="#5E8C68" stroke-width="6" stroke-linecap="round"/><path d="M30 23 H35 A4 4 0 0 0 39 19 V15" stroke="#5E8C68" stroke-width="5.5" stroke-linecap="round"/><circle cx="24" cy="10" r="3" fill="#F472B6"/><polygon points="12,40 36,40 33,64 15,64" fill="#C4785C"/><rect x="10" y="37" width="28" height="5" rx="2" fill="#D68A6E"/></svg>` },
+      { id: 'bonsai', label: 'Bonsai Tree', group: 'plants', svg: `<svg width="56" height="60" viewBox="0 0 72 74" fill="none"><path d="M36 58 C34 46, 26 42, 28 32 C30 24, 42 26, 44 18" stroke="#5C4234" stroke-width="5" stroke-linecap="round"/><path d="M30 38 C22 36, 18 32, 16 28" stroke="#5C4234" stroke-width="3" stroke-linecap="round"/><ellipse cx="18" cy="24" rx="13" ry="7" fill="#537A5E"/><ellipse cx="44" cy="16" rx="16" ry="8" fill="#638E6E"/><ellipse cx="32" cy="28" rx="12" ry="6" fill="#4A6E54"/><path d="M18 58 H54 L50 70 H22 Z" fill="#4A3E42"/><rect x="15" y="55" width="42" height="4" rx="1.5" fill="#635358"/></svg>` },
+      { id: 'sleeping-cat', label: 'Sleeping Cat', group: 'objects', svg: `<svg width="56" height="34" viewBox="0 0 70 42" fill="none"><path d="M10 38 C10 20, 28 14, 44 18 C54 20, 62 28, 60 38 Z" fill="#D9C6B8"/><path d="M46 18 L50 10 L56 17" fill="#D9C6B8"/><path d="M54 19 L60 12 L63 22" fill="#D9C6B8"/><path d="M10 38 C10 30, 18 28, 28 31" stroke="#A68B78" stroke-width="3" stroke-linecap="round"/><path d="M48 25 C50 27, 52 27, 54 25" stroke="#3B2E28" stroke-width="1.6" stroke-linecap="round"/><path d="M16 37 H58" stroke="#BFA796" stroke-width="3" stroke-linecap="round"/></svg>` },
+      { id: 'mug', label: 'Steaming Mug', group: 'objects', svg: `<svg width="36" height="42" viewBox="0 0 46 52" fill="none"><path d="M16 14 C14 9, 18 7, 16 3" stroke="#D8CFCC" stroke-width="2" stroke-linecap="round" opacity="0.7"/><path d="M24 14 C22 9, 26 7, 24 3" stroke="#D8CFCC" stroke-width="2" stroke-linecap="round" opacity="0.7"/><path d="M32 26 H37 A5 5 0 0 1 37 38 H32" stroke="#FAF8F7" stroke-width="3.5"/><rect x="8" y="20" width="24" height="30" rx="4" fill="#FAF8F7"/><rect x="8" y="29" width="24" height="7" fill="#BE185D" opacity="0.85"/></svg>` },
+      { id: 'lamp', label: 'Vintage Lamp', group: 'objects', svg: `<svg width="44" height="60" viewBox="0 0 56 76" fill="none"><ellipse cx="28" cy="24" rx="18" ry="10" fill="#FDE68A" opacity="0.28"/><path d="M14 28 L20 12 H36 L42 28 Z" fill="#D4B06A" stroke="#8A692C" stroke-width="1.2"/><line x1="28" y1="28" x2="28" y2="68" stroke="#B89146" stroke-width="3.5"/><ellipse cx="28" cy="70" rx="12" ry="4" fill="#8A692C"/></svg>` },
+      { id: 'globe', label: 'Mini Globe', group: 'objects', svg: `<svg width="42" height="54" viewBox="0 0 56 72" fill="none"><circle cx="28" cy="28" r="18" fill="#5D7D8C"/><path d="M18 22 C24 18, 28 24, 34 20 C38 24, 36 32, 30 34 C24 36, 16 32, 18 22 Z" fill="#82A690" opacity="0.85"/><path d="M16 14 A22 22 0 1 1 40 42" stroke="#C6A054" stroke-width="2.5" fill="none"/><line x1="28" y1="50" x2="28" y2="64" stroke="#B89146" stroke-width="3"/><ellipse cx="28" cy="66" rx="12" ry="4" fill="#8A692C"/></svg>` },
+      { id: 'hourglass', label: 'Hourglass', group: 'objects', svg: `<svg width="32" height="48" viewBox="0 0 42 62" fill="none"><rect x="6" y="4" width="30" height="4" rx="2" fill="#8A692C"/><rect x="6" y="54" width="30" height="4" rx="2" fill="#8A692C"/><path d="M11 8 L31 8 L23 31 L31 54 L11 54 L19 31 Z" fill="rgba(250,248,247,0.16)" stroke="#D4B06A" stroke-width="1.5"/><path d="M16 16 H26 L21 28 Z" fill="#E6C98C"/><path d="M14 54 L21 40 L28 54 Z" fill="#E6C98C"/></svg>` },
+      { id: 'candle', label: 'Scented Candle', group: 'objects', svg: `<svg width="32" height="46" viewBox="0 0 40 58" fill="none"><circle cx="20" cy="14" r="9" fill="#FDE68A" opacity="0.28"/><path d="M20 7 C23 12, 24 16, 20 18 C16 16, 17 12, 20 7 Z" fill="#F59E0B"/><rect x="11" y="21" width="18" height="33" rx="2" fill="#F5ECE1"/><rect x="11" y="34" width="18" height="20" rx="2" fill="#BE185D" opacity="0.22"/><rect x="7" y="52" width="26" height="4" rx="2" fill="#B89146"/></svg>` },
+      { id: 'inkwell', label: 'Pen & Inkwell', group: 'objects', svg: `<svg width="38" height="48" viewBox="0 0 48 58" fill="none"><path d="M26 34 L38 6" stroke="#FAF8F7" stroke-width="2.4" stroke-linecap="round"/><path d="M38 6 C32 10, 29 18, 28 24 C34 22, 39 14, 38 6 Z" fill="#F472B6" opacity="0.88"/><rect x="12" y="32" width="20" height="22" rx="4" fill="#263B5E" stroke="#466391" stroke-width="1.2"/><rect x="16" y="27" width="12" height="5" rx="1.5" fill="#B89146"/></svg>` },
+    ];
+
+    let labelStyle = 'plaque';
+    let eveningGlow = true;
+    let activeFilter = 'all';
+    let activeShelfFilter = 'all';
+    let activeSearch = '';
+    let dragState = null; // { type: 'book', bookId, fromShelfId } | { type: 'decor', decorIdx, fromShelfId }
+    let dropTarget = null; // { shelfId, slot }
+
+    const SHELVES = [
+      {
+        id: 'design',
+        num: '1',
+        name: 'Design & Craft',
+        groupEl: document.getElementById('shelf-group-1'),
+        rowEl: document.getElementById('shelf-row-1'),
+        unitEl: document.querySelector('#shelf-group-1 .shelf-unit'),
+        books: [
+          { id: 'bringhurst', title: 'The Elements of Typographic Style', author: 'Bringhurst', color: '#F5F0E9', ink: '#231A1D', t: 44, h: 192, shelf: 'reading', pct: 42, cover: 'cover-bringhurst' },
+          { id: 'pattern', title: 'A Pattern Language', author: 'Alexander', color: '#4A2B2E', ink: '#FAF8F7', t: 54, h: 200, shelf: 'reading', pct: 52, cover: 'cover-pattern' },
+          { id: 'sontag', title: 'On Photography', author: 'Sontag', color: '#DFD4CF', ink: '#231A1D', t: 36, h: 180, shelf: 'finished', pct: 100, cover: null },
+          { id: 'bachelard', title: 'The Poetics of Space', author: 'Bachelard', color: '#6D283E', ink: '#FAF8F7', t: 36, h: 178, shelf: 'unread', pct: 0, cover: null },
+          { id: 'norman', title: 'The Design of Everyday Things', author: 'Norman', color: '#5A4338', ink: '#FAF8F7', t: 48, h: 186, shelf: 'finished', pct: 100, cover: null },
+          { id: 'brockmann', title: 'Grid Systems', author: 'Brockmann', color: '#75213F', ink: '#FAF8F7', t: 34, h: 178, shelf: 'unread', pct: 0, cover: null },
+        ],
+        decor: [
+          { id: 'snake-plant', slot: 999 },
+          { id: 'mug', slot: 999 },
+        ],
+      },
+      {
+        id: 'coding',
+        num: '2',
+        name: 'Coding & Classics',
+        groupEl: document.getElementById('second-shelf'),
+        rowEl: document.getElementById('shelf-row-2'),
+        unitEl: document.querySelector('#second-shelf .shelf-unit'),
+        books: [
+          { id: 'ddia', title: 'Designing Data-Intensive Apps', author: 'Kleppmann', color: '#282224', ink: '#FAF8F7', t: 58, h: 202, shelf: 'reading', pct: 28, cover: 'cover-ddia' },
+          { id: 'axler', title: 'Linear Algebra Done Right', author: 'Axler', color: '#881337', ink: '#FAF8F7', t: 42, h: 190, shelf: 'unread', pct: 0, cover: 'cover-axler' },
+          { id: 'abelson', title: 'Structure & Interpretation', author: 'Abelson', color: '#3A303B', ink: '#FAF8F7', t: 46, h: 194, shelf: 'unread', pct: 0, cover: null },
+          { id: 'calvino', title: 'Invisible Cities', author: 'Calvino', color: '#231D30', ink: '#FAF8F7', t: 34, h: 176, shelf: 'finished', pct: 100, cover: 'cover-calvino' },
+          { id: 'ostep', title: 'Operating Systems: 3 Easy Pieces', author: 'Arpaci', color: '#E6D7DC', ink: '#231A1D', t: 50, h: 196, shelf: 'unread', pct: 0, cover: null },
+          { id: 'borges', title: 'Ficciones', author: 'Borges', color: '#F0E5E9', ink: '#231A1D', t: 34, h: 172, shelf: 'finished', pct: 100, cover: null },
+        ],
+        decor: [
+          { id: 'pothos', slot: 999 },
+          { id: 'sleeping-cat', slot: 999 },
+        ],
+      },
+    ];
+
+    function clearDragIndicators() {
+      document.querySelectorAll('.drop-line').forEach(el => el.remove());
+      document.querySelectorAll('.shelf-unit.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+      document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+    }
+
+    function updateDropIndicator(shelf, slot) {
+      if (dropTarget && dropTarget.shelfId === shelf.id && dropTarget.slot === slot) return;
+      dropTarget = { shelfId: shelf.id, slot };
+      document.querySelectorAll('.drop-line').forEach(el => el.remove());
+      document.querySelectorAll('.shelf-unit.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+      shelf.unitEl.classList.add('is-drop-target');
+      const line = document.createElement('span');
+      line.className = 'drop-line';
+      const bookSlots = shelf.rowEl.querySelectorAll('.b3d-slot');
+      if (slot < bookSlots.length) {
+        shelf.rowEl.insertBefore(line, bookSlots[slot]);
+      } else {
+        const trailing = shelf.rowEl.querySelector('.shelf-decor-group');
+        shelf.rowEl.insertBefore(line, trailing || null);
+      }
+    }
+
+    function performDrop(targetShelf, rawSlot) {
+      if (!dragState) return;
+      const d = dragState;
+      dragState = null;
+      dropTarget = null;
+      clearDragIndicators();
+
+      const fromShelf = SHELVES.find(s => s.id === d.fromShelfId);
+      if (!fromShelf) return;
+
+      if (d.type === 'book') {
+        const idx = fromShelf.books.findIndex(b => b.id === d.bookId);
+        if (idx === -1) return;
+        const [book] = fromShelf.books.splice(idx, 1);
+        let insertIdx = rawSlot === 999 ? targetShelf.books.length : rawSlot;
+        if (fromShelf === targetShelf && idx < insertIdx) insertIdx--;
+        insertIdx = Math.max(0, Math.min(insertIdx, targetShelf.books.length));
+        targetShelf.books.splice(insertIdx, 0, book);
+      } else if (d.type === 'decor') {
+        const moved = fromShelf.decor[d.decorIdx];
+        if (!moved) return;
+        if (fromShelf === targetShelf) {
+          moved.slot = rawSlot;
+        } else {
+          fromShelf.decor.splice(d.decorIdx, 1);
+          targetShelf.decor.push({ id: moved.id, slot: rawSlot });
+          if (targetShelf.decor.length > 3) targetShelf.decor.shift();
+        }
+        renderDecorPickers();
+      }
+      renderAllShelves();
+    }
+
+    function createPropEl(shelf, prop, decorIdx) {
+      const meta = DECOR_CATALOG.find(d => d.id === prop.id);
+      if (!meta) return null;
+      const el = document.createElement('div');
+      el.className = 'shelf-prop';
+      el.draggable = true;
+      el.title = 'Drag to move prop';
+      el.innerHTML = meta.svg;
+      el.addEventListener('dragstart', (e) => {
+        e.stopPropagation();
+        tuckAllBooks();
+        dragState = { type: 'decor', decorIdx, fromShelfId: shelf.id };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', 'decor:' + prop.id);
+        setTimeout(() => el.classList.add('is-dragging'), 0);
+      });
+      el.addEventListener('dragend', () => {
+        dragState = null;
+        dropTarget = null;
+        clearDragIndicators();
+      });
+      el.addEventListener('click', (e) => e.stopPropagation());
+      return el;
+    }
+
+    function applyWoodTheme(key) {
+      const w = WOOD_THEMES[key];
+      const root = document.getElementById('wooden-shelves');
+      root.style.setProperty('--shelf-back', w.back);
+      root.style.setProperty('--shelf-ceiling', w.ceiling);
+      root.style.setProperty('--shelf-side', w.side);
+      root.style.setProperty('--shelf-floor', w.floor);
+      root.style.setProperty('--shelf-wood', w.wood);
+      root.style.setProperty('--shelf-lip', w.lip);
+      root.style.setProperty('--plaque-bg', w.plaqueBg);
+      root.style.setProperty('--plaque-border', w.plaqueBorder);
+      root.style.setProperty('--plaque-text', w.plaqueText);
+      document.querySelectorAll('.wood-swatch-btn').forEach(b => b.classList.toggle('active', b.dataset.wood === key));
+    }
+
+    function applyLabelStyle(next) {
+      labelStyle = next;
+      document.querySelectorAll('[data-plaque]').forEach(el => el.style.display = next === 'plaque' ? '' : 'none');
+      document.querySelectorAll('[data-clean-label]').forEach(el => el.style.display = next === 'clean' ? '' : 'none');
+      document.getElementById('lbl-plaque').classList.toggle('active', next === 'plaque');
+      document.getElementById('lbl-clean').classList.toggle('active', next === 'clean');
+    }
+
+    function tuckAllBooks() {
+      document.querySelectorAll('.b3d-slot.is-selected').forEach(s => s.classList.remove('is-selected'));
+    }
+
+    function createBookSlot(book, shelf, bookIdx) {
+      const slot = document.createElement('div');
+      slot.className = 'b3d-slot';
+      slot.dataset.shelf = book.shelf;
+      slot.draggable = true;
+      slot.style.setProperty('--t', book.t + 'px');
+      slot.style.setProperty('--h', book.h + 'px');
+      slot.style.setProperty('--c', book.color);
+      slot.style.setProperty('--ink-c', book.ink);
+      const circ = 87.96;
+      const ringHtml = book.pct > 0
+        ? `<div class="b3d-front-ring"><div class="ring" style="width:34px;height:34px;"><svg width="34" height="34" viewBox="0 0 36 36"><circle class="ring-track" cx="18" cy="18" r="14" stroke-width="3"/><circle class="ring-fill" cx="18" cy="18" r="14" stroke-width="3" stroke-dasharray="${circ}" stroke-dashoffset="${(circ - (book.pct / 100) * circ).toFixed(1)}"/></svg><span class="ring-label" style="font-size:8.5px">${book.pct}%</span></div></div>`
+        : '';
+      slot.innerHTML = `
+        <div class="b3d-obj">
+          <div class="b3d-face b3d-spine">
+            <span class="b3d-spine-title">${book.title}</span>
+            <span class="b3d-spine-author">${book.author}</span>
+          </div>
+          <div class="b3d-face b3d-front">
+            ${book.cover
+              ? `<svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice"><use href="#${book.cover}"/></svg>`
+              : `<div style="padding:16px 14px;height:100%;display:flex;flex-direction:column;justify-content:space-between;"><div style="font-family:var(--font-display);font-size:14.5px;font-weight:600;line-height:1.2;">${book.title}</div><div style="font-size:9px;text-transform:uppercase;letter-spacing:0.12em;opacity:0.8;">${book.author}</div></div>`}
+            ${ringHtml}
+          </div>
+          <div class="b3d-face b3d-back"></div>
+          <div class="b3d-face b3d-edge-right"></div>
+          <div class="b3d-face b3d-edge-top"></div>
+        </div>
+      `;
+      slot.addEventListener('dragstart', (e) => {
+        e.stopPropagation();
+        tuckAllBooks();
+        dragState = { type: 'book', bookId: book.id, fromShelfId: shelf.id };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', 'book:' + book.id);
+        setTimeout(() => slot.classList.add('is-dragging'), 0);
+      });
+      slot.addEventListener('dragend', () => {
+        dragState = null;
+        dropTarget = null;
+        clearDragIndicators();
+      });
+      slot.addEventListener('dragover', (e) => {
+        if (!dragState) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = slot.getBoundingClientRect();
+        const targetIdx = e.clientX < rect.left + rect.width / 2 ? bookIdx : bookIdx + 1;
+        updateDropIndicator(shelf, targetIdx);
+      });
+      slot.addEventListener('drop', (e) => {
+        if (!dragState) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const slotNum = dropTarget && dropTarget.shelfId === shelf.id ? dropTarget.slot : bookIdx;
+        performDrop(shelf, slotNum);
+      });
+      slot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (slot.classList.contains('is-selected')) {
+          tuckAllBooks();
+          showView('reader');
+        } else {
+          tuckAllBooks();
+          slot.classList.add('is-selected');
+        }
+      });
+      return slot;
+    }
+
+    function bookMatches(book, shelfName) {
+      if (activeFilter !== 'all' && book.shelf !== activeFilter) return false;
+      if (!activeSearch) return true;
+      const q = activeSearch;
+      return (
+        book.title.toLowerCase().includes(q) ||
+        book.author.toLowerCase().includes(q) ||
+        shelfName.toLowerCase().includes(q)
+      );
+    }
+
+    function renderAllShelves() {
+      let totalVisible = 0;
+      SHELVES.forEach((shelf) => {
+        shelf.rowEl.innerHTML = '';
+        const visibleBooks = shelf.books.filter(b => bookMatches(b, shelf.name));
+        const matchesShelfPicker = activeShelfFilter === 'all' || activeShelfFilter === shelf.id;
+        const shelfNameMatch = activeSearch && shelf.name.toLowerCase().includes(activeSearch);
+        const showShelf = matchesShelfPicker && (visibleBooks.length > 0 || shelfNameMatch || (!activeSearch && activeFilter === 'all'));
+        shelf.groupEl.style.display = showShelf ? '' : 'none';
+        if (!showShelf) return;
+
+        totalVisible += visibleBooks.length;
+        const countEl = shelf.groupEl.querySelector('.shelf-group-count');
+        if (countEl) countEl.textContent = `${visibleBooks.length} ${visibleBooks.length === 1 ? 'book' : 'books'}`;
+
+        // Interleave props positioned before each book slot
+        visibleBooks.forEach((book, visIdx) => {
+          const realIdx = shelf.books.indexOf(book);
+          shelf.decor.forEach((prop, decorIdx) => {
+            if (Math.max(0, prop.slot) === realIdx && prop.slot < shelf.books.length) {
+              const pEl = createPropEl(shelf, prop, decorIdx);
+              if (pEl) shelf.rowEl.appendChild(pEl);
+            }
+          });
+          shelf.rowEl.appendChild(createBookSlot(book, shelf, realIdx));
+          if (visIdx === visibleBooks.length - 1) {
+            // noop
+          }
+        });
+
+        // Trailing props go in the right-side decor group
+        const trailingWrap = document.createElement('div');
+        trailingWrap.className = 'shelf-decor-group';
+        shelf.decor.forEach((prop, decorIdx) => {
+          if (prop.slot >= shelf.books.length || prop.slot < 0) {
+            const pEl = createPropEl(shelf, prop, decorIdx);
+            if (pEl) trailingWrap.appendChild(pEl);
+          }
+        });
+        if (trailingWrap.children.length > 0) shelf.rowEl.appendChild(trailingWrap);
+      });
+
+      const libHeading = document.getElementById('lib-heading');
+      const libCount = document.getElementById('lib-count');
+      libHeading.textContent = activeFilter === 'all' ? 'All Books' : activeFilter === 'reading' ? 'Currently Reading' : 'Finished Books';
+      libCount.textContent = `${totalVisible} ${totalVisible === 1 ? 'book' : 'books'} · click to turn · drag books & props`;
+    }
+
+    // Bind shelf-level dragover/drop
+    SHELVES.forEach((shelf) => {
+      shelf.unitEl.addEventListener('dragover', (e) => {
+        if (!dragState) return;
+        e.preventDefault();
+        updateDropIndicator(shelf, 999);
+      });
+      shelf.unitEl.addEventListener('drop', (e) => {
+        if (!dragState) return;
+        e.preventDefault();
+        const slotNum = dropTarget && dropTarget.shelfId === shelf.id ? dropTarget.slot : 999;
+        performDrop(shelf, slotNum);
+      });
+    });
+
+    renderAllShelves();
+
+    // Customize Modal wiring
+    const cmModal = document.getElementById('customize-modal');
+    const woodPicker = document.getElementById('wood-picker');
+    Object.entries(WOOD_THEMES).forEach(([key, w]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wood-swatch-btn' + (key === 'mahogany' ? ' active' : '');
+      btn.dataset.wood = key;
+      btn.innerHTML = `<span class="wood-chip" style="background:${w.back}"><span style="background:${w.wood}"></span></span><span>${w.label}</span>`;
+      btn.addEventListener('click', () => applyWoodTheme(key));
+      woodPicker.appendChild(btn);
+    });
+
+    function renderDecorPickers() {
+      const s1 = SHELVES[0];
+      document.getElementById('decor-count').textContent = `${s1.decor.length} / 3`;
+      ['plants', 'objects'].forEach(group => {
+        const container = document.getElementById('decor-' + group);
+        container.innerHTML = '';
+        DECOR_CATALOG.filter(d => d.group === group).forEach(item => {
+          const isPicked = s1.decor.some(p => p.id === item.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'decor-pick-btn' + (isPicked ? ' active' : '');
+          btn.innerHTML = `<div class="d-art">${item.svg}</div><span>${item.label}</span>`;
+          btn.addEventListener('click', () => {
+            if (isPicked) {
+              s1.decor = s1.decor.filter(p => p.id !== item.id);
+            } else if (s1.decor.length < 3) {
+              s1.decor = [...s1.decor, { id: item.id, slot: 999 }];
+            } else {
+              s1.decor = [...s1.decor.slice(1), { id: item.id, slot: 999 }];
+            }
+            renderAllShelves();
+            renderDecorPickers();
+          });
+          container.appendChild(btn);
+        });
+      });
+    }
+    renderDecorPickers();
+
+    document.getElementById('lbl-plaque').addEventListener('click', () => applyLabelStyle('plaque'));
+    document.getElementById('lbl-clean').addEventListener('click', () => applyLabelStyle('clean'));
+    document.getElementById('glow-toggle').addEventListener('click', (e) => {
+      eveningGlow = !eveningGlow;
+      e.currentTarget.classList.toggle('active', eveningGlow);
+      e.currentTarget.textContent = `Evening Lamp Glow: ${eveningGlow ? 'On' : 'Off'}`;
+      document.querySelectorAll('.shelf-glow').forEach(g => g.classList.toggle('is-on', eveningGlow));
+    });
+    document.getElementById('btn-customize-shelf').addEventListener('click', () => cmModal.classList.add('is-open'));
+    document.getElementById('cm-close').addEventListener('click', () => cmModal.classList.remove('is-open'));
+    document.getElementById('cm-done').addEventListener('click', () => cmModal.classList.remove('is-open'));
+    cmModal.addEventListener('click', (e) => { if (e.target === cmModal) cmModal.classList.remove('is-open'); });
+
+    document.querySelectorAll('.shelf-unit').forEach(unit => unit.addEventListener('click', tuckAllBooks));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { tuckAllBooks(); cmModal.classList.remove('is-open'); } });
+
+    // Interactive All / Reading / Finished filter, Shelf Picker & Unified Search
+    document.querySelectorAll('#view-library [data-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.dataset.filter;
+        tuckAllBooks();
+        document.querySelectorAll('#view-library [data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('#view-library .grid-card').forEach(c => {
+          const show = activeFilter === 'all' || c.dataset.shelf === activeFilter;
+          c.dataset.filteredOut = show ? 'false' : 'true';
+        });
+        renderAllShelves();
+      });
+    });
+
+    document.getElementById('shelf-picker').addEventListener('change', (e) => {
+      activeShelfFilter = e.target.value;
+      tuckAllBooks();
+      renderAllShelves();
+    });
+
+    document.getElementById('lib-search').addEventListener('input', (e) => {
+      activeSearch = e.target.value.trim().toLowerCase();
+      tuckAllBooks();
+      renderAllShelves();
+    });
+
+    function toggleDrawer() { btnDrawer.classList.toggle('active', readerFrame.classList.toggle('show-drawer')); }
+    btnDrawer.addEventListener('click', toggleDrawer);
+    document.getElementById('reader-drawer-toggle').addEventListener('click', toggleDrawer);
+    document.getElementById('drawer-close').addEventListener('click', toggleDrawer);
+
+    function toggleSettings() { btnSettings.classList.toggle('active', readerFrame.classList.toggle('show-settings')); }
+    btnSettings.addEventListener('click', toggleSettings);
+    document.getElementById('reader-settings-toggle').addEventListener('click', toggleSettings);
+  </script>
+</body>
+</html>
