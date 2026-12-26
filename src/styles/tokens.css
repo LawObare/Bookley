@@ -1,0 +1,119 @@
+/* Bookley Design Tokens — Analogous Warm Jewel (Berry-Plum 338°–350°) on Warm Alabaster */
+
+@font-face {
+  font-family: 'Mustard Comics';
+  src: url('../assets/fonts/MustardComics.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Neutral Ramp — Light Mode (Warm Alabaster, 60% dominant) */
+  --neutral-0: #FCFBFA;
+  --neutral-50: #FAF8F7;
+  --neutral-100: #F2EEEC;
+  --neutral-200: #E4DDD9;
+  --neutral-300: #CEC3BF;
+  --neutral-500: #6E6166;
+  --neutral-700: #504448;
+  --neutral-900: #231A1D;
+
+  /* Semantic Surfaces & Ink */
+  --paper: var(--neutral-0);
+  --canvas: var(--neutral-50);
+  --desk: var(--neutral-100);
+  --border: var(--neutral-200);
+  --border-strong: var(--neutral-300);
+  --ink: var(--neutral-900);
+  --ink-secondary: var(--neutral-700);
+  --ink-muted: var(--neutral-500);
+
+  /* Brand Anchors (10% Accent) */
+  --primary: #BE185D;
+  --primary-hover: #9D174D;
+  --primary-pressed: #831843;
+  --primary-tint: #FBE8F0;
+  --primary-ink: #FFFFFF;
+  --plum: #881337;
+
+  /* Bookshelf Wood (Standing Spines View) */
+  --shelf-back: #2A1D1F;
+  --shelf-wood: #463032;
+  --shelf-lip: #362426;
+
+  /* Semantic States (Always paired with Phosphor icon + label) */
+  --success: #1B7A4E;
+  --success-bg: #E3F4EC;
+  --warning: #B26A00;
+  --warning-bg: #FDF1DC;
+  --error: #C62828;
+  --error-bg: #FDE8E8;
+  --info: #1D5B9B;
+  --info-bg: #E5F0FA;
+
+  /* 5 Fountain & Pen Inks */
+  --ink-blueblack: #263B5E;
+  --ink-berry: #A8244D;
+  --ink-forest: #2F5D46;
+  --ink-graphite: #4A4346;
+  --ink-sepia: #7A4E2D;
+
+  /* 4 Archival Highlighter Tints */
+  --hl-amber: #F2D27A;
+  --hl-rose: #F2B6C6;
+  --hl-sage: #B8D8BA;
+  --hl-lavender: #D2BEE6;
+
+  /* Minor Third (1.20) Type Scale — Base 16px */
+  --text-xs: 0.833rem;
+  --text-base: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+
+  /* Fonts (100% locally bundled) */
+  --font-brand: 'Mustard Comics', var(--font-display);
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-ui: 'Nunito Variable', system-ui, -apple-system, sans-serif;
+  --font-note: 'Caveat Brush', cursive;
+
+  /* Soft elevation for floating reader chrome */
+  --shadow-soft: 0 8px 24px rgba(35, 26, 29, 0.08);
+  --shadow-book: 0 18px 40px rgba(35, 26, 29, 0.16), 0 2px 6px rgba(35, 26, 29, 0.08);
+}
+
+[data-theme='dark'] {
+  --desk: #141213;
+  --canvas: #1C191A;
+  --paper: #242021;
+  --border: #332D2F;
+  --border-strong: #4A4043;
+  --ink: #F3EEEC;
+  --ink-secondary: #D4CBCE;
+  --ink-muted: #A99DA1;
+
+  --primary: #F472B6;
+  --primary-hover: #F9A8D4;
+  --primary-pressed: #EC4899;
+  --primary-tint: #311924;
+  --primary-ink: #190B12;
+  --plum: #FB7185;
+
+  --shelf-back: #191113;
+  --shelf-wood: #312123;
+  --shelf-lip: #26181A;
+
+  --success: #52C48D;
+  --success-bg: #172B22;
+  --warning: #F0B44C;
+  --warning-bg: #2D2313;
+  --error: #EF6C6C;
+  --error-bg: #321818;
+  --info: #6CA8E8;
+  --info-bg: #162333;
+
+  --shadow-soft: 0 10px 28px rgba(0, 0, 0, 0.36);
+  --shadow-book: 0 22px 48px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
