@@ -1,9 +1,16 @@
 import { getStroke, type Vec2 } from 'perfect-freehand';
-import type { NormalizedPoint, NormalizedRect } from '@/db/schema';
+import type { AnnotationRecord, NormalizedPoint, NormalizedRect } from '@/db/schema';
 
 export type ReaderTool = 'read' | 'note' | 'highlight' | 'markup' | 'pen' | 'eraser';
 export type MarkupSubtool = 'strike' | 'underline' | 'circle';
 export type HighlighterGroup = 'standard' | 'pastel' | 'vibrant';
+export type EraserSize = 'S' | 'M' | 'L';
+
+export const ERASER_SIZES: readonly { id: EraserSize; label: string; radius: number }[] = [
+  { id: 'S', label: 'Small', radius: 12 },
+  { id: 'M', label: 'Medium', radius: 20 },
+  { id: 'L', label: 'Large', radius: 32 },
+];
 
 export interface HighlighterSwatch {
   id: string;
@@ -215,4 +222,297 @@ export function mergeNearbyLineRects(rects: NormalizedRect[]): NormalizedRect[] 
     }
   }
   return merged;
+}
+
+export interface PixelRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Shortest Euclidean distance from point (px, py) to line segment (ax, ay) → (bx, by). */
+export function distancePointToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) {
+    return Math.hypot(px - ax, py - ay);
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+): boolean {
+  const orient = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    (qx - px) * (ry - py) - (qy - py) * (rx - px);
+  const onSegment = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) =>
+    Math.min(px, rx) - 1e-6 <= qx &&
+    qx <= Math.max(px, rx) + 1e-6 &&
+    Math.min(py, ry) - 1e-6 <= qy &&
+    qy <= Math.max(py, ry) + 1e-6;
+
+  const o1 = orient(ax, ay, bx, by, cx, cy);
+  const o2 = orient(ax, ay, bx, by, dx, dy);
+  const o3 = orient(cx, cy, dx, dy, ax, ay);
+  const o4 = orient(cx, cy, dx, dy, bx, by);
+
+  if ((o1 > 0 && o2 < 0 || o1 < 0 && o2 > 0) && (o3 > 0 && o4 < 0 || o3 < 0 && o4 > 0)) {
+    return true;
+  }
+  if (Math.abs(o1) <= 1e-6 && onSegment(ax, ay, cx, cy, bx, by)) return true;
+  if (Math.abs(o2) <= 1e-6 && onSegment(ax, ay, dx, dy, bx, by)) return true;
+  if (Math.abs(o3) <= 1e-6 && onSegment(cx, cy, ax, ay, dx, dy)) return true;
+  if (Math.abs(o4) <= 1e-6 && onSegment(cx, cy, bx, by, dx, dy)) return true;
+  return false;
+}
+
+/**
+ * Returns true if the swept eraser capsule from (ax, ay) to (bx, by) with the given radius
+ * touches or overlaps the axis-aligned pixel rectangle.
+ */
+export function segmentIntersectsRect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  rect: PixelRect,
+  radius: number,
+): boolean {
+  const x0 = rect.x - radius;
+  const y0 = rect.y - radius;
+  const x1 = rect.x + rect.width + radius;
+  const y1 = rect.y + rect.height + radius;
+
+  // Quick bounding-box reject
+  if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1) return false;
+  if (Math.max(ay, by) < y0 || Math.min(ay, by) > y1) return false;
+
+  // Endpoint inside the expanded rect covers exact interior hits
+  const insideExpanded = (px: number, py: number) =>
+    px >= rect.x && px <= rect.x + rect.width && py >= rect.y && py <= rect.y + rect.height;
+  if (insideExpanded(ax, ay) || insideExpanded(bx, by)) return true;
+
+  // Check if segment crosses any edge of the unexpanded rect
+  const rx0 = rect.x;
+  const ry0 = rect.y;
+  const rx1 = rect.x + rect.width;
+  const ry1 = rect.y + rect.height;
+  if (
+    segmentsIntersect(ax, ay, bx, by, rx0, ry0, rx1, ry0) ||
+    segmentsIntersect(ax, ay, bx, by, rx1, ry0, rx1, ry1) ||
+    segmentsIntersect(ax, ay, bx, by, rx1, ry1, rx0, ry1) ||
+    segmentsIntersect(ax, ay, bx, by, rx0, ry1, rx0, ry0)
+  ) {
+    return true;
+  }
+
+  // Check minimum distance from the segment to each of the 4 rect corners and from endpoints to edges
+  const corners: Array<[number, number]> = [
+    [rx0, ry0],
+    [rx1, ry0],
+    [rx1, ry1],
+    [rx0, ry1],
+  ];
+  for (const [cx, cy] of corners) {
+    if (distancePointToSegment(cx, cy, ax, ay, bx, by) <= radius) {
+      return true;
+    }
+  }
+  const edges: Array<[number, number, number, number]> = [
+    [rx0, ry0, rx1, ry0],
+    [rx1, ry0, rx1, ry1],
+    [rx1, ry1, rx0, ry1],
+    [rx0, ry1, rx0, ry0],
+  ];
+  for (const [ex0, ey0, ex1, ey1] of edges) {
+    if (
+      distancePointToSegment(ax, ay, ex0, ey0, ex1, ey1) <= radius ||
+      distancePointToSegment(bx, by, ex0, ey0, ex1, ey1) <= radius
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Erases ink points swept by the eraser ball segment (axPx, ayPx) → (bxPx, byPx),
+ * subdividing long ink spans so fast strokes split cleanly right at the ball edge.
+ */
+export function eraseInkPoints(
+  points: NormalizedPoint[],
+  axPx: number,
+  ayPx: number,
+  bxPx: number,
+  byPx: number,
+  radiusPx: number,
+  width: number,
+  height: number,
+): NormalizedPoint[][] {
+  if (points.length === 0 || width <= 0 || height <= 0) return [];
+
+  const maxStep = Math.max(4, radiusPx * 0.45);
+  const densified: NormalizedPoint[] = [points[0]];
+
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const dist = Math.hypot((curr.x - prev.x) * width, (curr.y - prev.y) * height);
+    if (dist > maxStep) {
+      const steps = Math.ceil(dist / maxStep);
+      for (let s = 1; s < steps; s += 1) {
+        const t = s / steps;
+        densified.push({
+          x: prev.x + (curr.x - prev.x) * t,
+          y: prev.y + (curr.y - prev.y) * t,
+          pressure:
+            prev.pressure !== undefined && curr.pressure !== undefined
+              ? prev.pressure + (curr.pressure - prev.pressure) * t
+              : prev.pressure ?? curr.pressure,
+        });
+      }
+    }
+    densified.push(curr);
+  }
+
+  let erasedAny = false;
+  const fragments: NormalizedPoint[][] = [];
+  let current: NormalizedPoint[] = [];
+
+  for (const pt of densified) {
+    const hit =
+      distancePointToSegment(pt.x * width, pt.y * height, axPx, ayPx, bxPx, byPx) <= radiusPx;
+    if (hit) {
+      erasedAny = true;
+      if (current.length >= 2) {
+        fragments.push(current);
+      }
+      current = [];
+    } else {
+      current.push(pt);
+    }
+  }
+  if (current.length >= 2) {
+    fragments.push(current);
+  }
+
+  // If nothing was hit, preserve the original un-densified stroke exactly
+  if (!erasedAny) {
+    return [points];
+  }
+  return fragments;
+}
+
+/**
+ * Applies a single swept eraser ball segment across a page's annotations.
+ * - Ink strokes are partially erased and split cleanly into surviving fragments.
+ * - Highlights, markups, and notes are removed when touched by the ball.
+ */
+export function applyEraserSegment(
+  annotations: AnnotationRecord[],
+  axPx: number,
+  ayPx: number,
+  bxPx: number,
+  byPx: number,
+  radiusPx: number,
+  width: number,
+  height: number,
+  noteRectsPx?: Map<string, PixelRect>,
+): { next: AnnotationRecord[]; changed: boolean } {
+  if (annotations.length === 0 || width <= 0 || height <= 0) {
+    return { next: annotations, changed: false };
+  }
+
+  let changed = false;
+  const next: AnnotationRecord[] = [];
+  const now = new Date().toISOString();
+
+  for (const ann of annotations) {
+    if (ann.payload.kind === 'ink') {
+      const fragments = eraseInkPoints(
+        ann.payload.points,
+        axPx,
+        ayPx,
+        bxPx,
+        byPx,
+        radiusPx,
+        width,
+        height,
+      );
+      if (fragments.length === 1 && fragments[0] === ann.payload.points) {
+        next.push(ann);
+        continue;
+      }
+      changed = true;
+      for (let i = 0; i < fragments.length; i += 1) {
+        next.push({
+          ...ann,
+          id: i === 0 ? ann.id : crypto.randomUUID(),
+          payload: {
+            ...ann.payload,
+            points: fragments[i],
+          },
+          updatedAt: now,
+        });
+      }
+      continue;
+    }
+
+    if (ann.payload.kind === 'note') {
+      const rect =
+        noteRectsPx?.get(ann.id) ??
+        ({
+          x: ann.payload.x * width,
+          y: ann.payload.y * height,
+          width: 48,
+          height: 22,
+        } satisfies PixelRect);
+      if (segmentIntersectsRect(axPx, ayPx, bxPx, byPx, rect, radiusPx)) {
+        changed = true;
+        continue;
+      }
+      next.push(ann);
+      continue;
+    }
+
+    const hitMarkup = ann.payload.rects.some((r) =>
+      segmentIntersectsRect(
+        axPx,
+        ayPx,
+        bxPx,
+        byPx,
+        {
+          x: r.x * width,
+          y: r.y * height,
+          width: r.width * width,
+          height: r.height * height,
+        },
+        radiusPx,
+      ),
+    );
+    if (hitMarkup) {
+      changed = true;
+      continue;
+    }
+    next.push(ann);
+  }
+
+  return { next: changed ? next : annotations, changed };
 }
