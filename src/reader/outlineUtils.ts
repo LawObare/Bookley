@@ -1,3 +1,4 @@
+import type { AnnotationRecord } from '@/db/schema';
 import type { PdfOutlineItem } from './pdfEngine';
 
 export const CONTENTS_MIN_WIDTH = 220;
@@ -111,4 +112,81 @@ export function filterOutlineTree(items: PdfOutlineItem[], query: string): PdfOu
     }
   }
   return result;
+}
+
+export type NotesFilterScope = 'all' | 'page' | 'notes' | 'highlights' | 'markups';
+
+export interface AnnotationGroup {
+  key: string;
+  title: string;
+  items: AnnotationRecord[];
+}
+
+/**
+ * Filters a book's annotations by scope (all / current page / kind) and an optional
+ * case-insensitive search query matching text, chapter title, or page number.
+ */
+export function filterAnnotations(
+  annotations: AnnotationRecord[],
+  outline: PdfOutlineItem[],
+  opts: { scope: NotesFilterScope; query: string; currentPage: number },
+): AnnotationRecord[] {
+  const { scope, query, currentPage } = opts;
+  const q = query.trim().toLowerCase();
+
+  return annotations.filter((ann) => {
+    if (scope === 'page' && ann.pageNumber !== currentPage) return false;
+    if (scope === 'notes' && ann.payload.kind !== 'note') return false;
+    if (scope === 'highlights' && ann.payload.kind !== 'highlight') return false;
+    if (
+      scope === 'markups' &&
+      ann.payload.kind !== 'strike' &&
+      ann.payload.kind !== 'underline' &&
+      ann.payload.kind !== 'circle' &&
+      ann.payload.kind !== 'ink'
+    ) {
+      return false;
+    }
+
+    if (!q) return true;
+    const text =
+      ann.payload.kind === 'ink'
+        ? 'pen sketch'
+        : ann.payload.text.toLowerCase();
+    const chapter = (findChapterTitleForPage(outline, ann.pageNumber) ?? '').toLowerCase();
+    const pageStr = `p. ${ann.pageNumber}`;
+    return text.includes(q) || chapter.includes(q) || pageStr.includes(q) || String(ann.pageNumber) === q;
+  });
+}
+
+/**
+ * Sorts annotations by page number (preserving creation order within a page)
+ * and groups them under their chapter title (or page heading if the PDF has no outline).
+ */
+export function groupAnnotationsByChapter(
+  annotations: AnnotationRecord[],
+  outline: PdfOutlineItem[],
+): AnnotationGroup[] {
+  const sorted = [...annotations].sort((a, b) =>
+    a.pageNumber !== b.pageNumber
+      ? a.pageNumber - b.pageNumber
+      : a.createdAt.localeCompare(b.createdAt),
+  );
+  const hasOutline = outline.length > 0;
+  const groups = new Map<string, AnnotationGroup>();
+
+  for (const ann of sorted) {
+    const title = hasOutline
+      ? findChapterTitleForPage(outline, ann.pageNumber) ?? 'Front Matter'
+      : `Page ${ann.pageNumber}`;
+    const key = hasOutline ? `ch:${title}` : `pg:${ann.pageNumber}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(ann);
+    } else {
+      groups.set(key, { key, title, items: [ann] });
+    }
+  }
+
+  return Array.from(groups.values());
 }
