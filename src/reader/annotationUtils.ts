@@ -157,14 +157,14 @@ export function buildHandUnderlinePath(rect: NormalizedRect, seed: string): stri
 export function buildHandCirclePath(rect: NormalizedRect, seed: string): string {
   const cx = (rect.x + rect.width / 2) * 1000;
   const cy = (rect.y + rect.height / 2) * 1000;
-  const rx = rect.width * 500 + 7;
-  const ry = rect.height * 500 + 5;
-  const j1 = seededJitter(seed, 31) * 2.2;
-  const j2 = seededJitter(seed, 32) * 2.2;
+  const rx = rect.width * 500 + 3.5;
+  const ry = rect.height * 500 + 1.8;
+  const j1 = seededJitter(seed, 31) * 1.3;
+  const j2 = seededJitter(seed, 32) * 1.3;
   return `M ${(cx - rx * 0.72).toFixed(1)} ${(cy - ry * 0.68 + j1).toFixed(1)}
-    C ${(cx - rx * 0.1).toFixed(1)} ${(cy - ry * 1.18).toFixed(1)}, ${(cx + rx * 0.95).toFixed(1)} ${(cy - ry * 0.92 + j2).toFixed(1)}, ${(cx + rx * 1.04).toFixed(1)} ${(cy + ry * 0.04).toFixed(1)}
-    C ${(cx + rx * 1.08).toFixed(1)} ${(cy + ry * 0.96).toFixed(1)}, ${(cx + rx * 0.15).toFixed(1)} ${(cy + ry * 1.12 - j1).toFixed(1)}, ${(cx - rx * 0.76).toFixed(1)} ${(cy + ry * 0.72).toFixed(1)}
-    C ${(cx - rx * 1.15).toFixed(1)} ${(cy + ry * 0.35).toFixed(1)}, ${(cx - rx * 1.02).toFixed(1)} ${(cy - ry * 0.78).toFixed(1)}, ${(cx - rx * 0.56).toFixed(1)} ${(cy - ry * 0.84).toFixed(1)}`;
+    C ${(cx - rx * 0.1).toFixed(1)} ${(cy - ry * 1.06).toFixed(1)}, ${(cx + rx * 0.95).toFixed(1)} ${(cy - ry * 0.92 + j2).toFixed(1)}, ${(cx + rx * 1.02).toFixed(1)} ${(cy + ry * 0.04).toFixed(1)}
+    C ${(cx + rx * 1.04).toFixed(1)} ${(cy + ry * 0.94).toFixed(1)}, ${(cx + rx * 0.15).toFixed(1)} ${(cy + ry * 1.04 - j1).toFixed(1)}, ${(cx - rx * 0.76).toFixed(1)} ${(cy + ry * 0.72).toFixed(1)}
+    C ${(cx - rx * 1.06).toFixed(1)} ${(cy + ry * 0.35).toFixed(1)}, ${(cx - rx * 1.01).toFixed(1)} ${(cy - ry * 0.76).toFixed(1)}, ${(cx - rx * 0.56).toFixed(1)} ${(cy - ry * 0.82).toFixed(1)}`;
 }
 
 function clamp01(value: number): number {
