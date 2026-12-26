@@ -116,6 +116,7 @@ export function PdfPageCanvas({
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
     let textLayerInstance: pdfjsLib.TextLayer | null = null;
+    const selectionAbort = new AbortController();
 
     const renderPage = async () => {
       setIsRendering(true);
@@ -166,6 +167,20 @@ export function PdfPageCanvas({
             viewport: cssViewport,
           });
           await textLayerInstance.render();
+          if (cancelled) return;
+
+          const endOfContent = document.createElement('div');
+          endOfContent.className = 'endOfContent';
+          container.append(endOfContent);
+
+          const clearSelecting = () => container.classList.remove('selecting');
+          container.addEventListener(
+            'mousedown',
+            () => container.classList.add('selecting'),
+            { signal: selectionAbort.signal },
+          );
+          window.addEventListener('pointerup', clearSelecting, { signal: selectionAbort.signal });
+          window.addEventListener('blur', clearSelecting, { signal: selectionAbort.signal });
         }
 
         if (!cancelled) {
@@ -183,6 +198,8 @@ export function PdfPageCanvas({
 
     return () => {
       cancelled = true;
+      selectionAbort.abort();
+      textLayerRef.current?.classList.remove('selecting');
       try {
         renderTask?.cancel();
       } catch {
@@ -255,6 +272,21 @@ export function PdfPageCanvas({
         <div
           ref={textLayerRef}
           className="textLayer"
+          onPointerDown={(e) => {
+            if (activeTool !== 'read' || e.pointerType !== 'mouse' || e.button !== 0) return;
+            const target = e.target;
+            const isOnTextSpan =
+              target !== e.currentTarget &&
+              target instanceof Element &&
+              !target.classList.contains('endOfContent');
+            const rect = e.currentTarget.getBoundingClientRect();
+            const edgeZone = Math.min(44, rect.width * 0.09);
+            const relX = e.clientX - rect.left;
+            const nearOuterEdge = relX <= edgeZone || relX >= rect.width - edgeZone;
+            if (isOnTextSpan || !nearOuterEdge) {
+              e.stopPropagation();
+            }
+          }}
           style={
             activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser'
               ? { pointerEvents: 'none' }
