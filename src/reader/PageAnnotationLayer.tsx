@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { Check, DotsSixVertical, Trash } from '@phosphor-icons/react';
 import type { AnnotationRecord, NormalizedPoint, NotePayload } from '@/db/schema';
 import {
+  applyEraserSegment,
   buildHandCirclePath,
   buildHandHighlightPath,
   buildHandStrikePath,
@@ -20,6 +21,7 @@ import {
   getHighlightOpacity,
   normalizeDomRects,
   type MarkupSubtool,
+  type PixelRect,
   type ReaderTool,
 } from './annotationUtils';
 
@@ -33,10 +35,12 @@ interface PageAnnotationLayerProps {
   markupSubtool: MarkupSubtool;
   activeInkColor: string;
   activeHighlightColor: string;
+  eraserRadius?: number;
   isInvertedDarkPaper?: boolean;
   onAddAnnotation: (record: AnnotationRecord) => void;
   onUpdateAnnotation: (record: AnnotationRecord) => void;
   onDeleteAnnotation: (id: string) => void;
+  onApplyPageAnnotations?: (pageNumber: number, nextAnnotations: AnnotationRecord[]) => void;
 }
 
 const NOTE_SIZE_PX: Record<'S' | 'M' | 'L', number> = {
@@ -58,10 +62,12 @@ export function PageAnnotationLayer({
   markupSubtool,
   activeInkColor,
   activeHighlightColor,
+  eraserRadius = 20,
   isInvertedDarkPaper = false,
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
+  onApplyPageAnnotations,
 }: PageAnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -71,6 +77,15 @@ export function PageAnnotationLayer({
   const [editorCoords, setEditorCoords] = useState<{ top: number; left: number } | null>(null);
   const [liveStroke, setLiveStroke] = useState<NormalizedPoint[] | null>(null);
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
+  const [isErasing, setIsErasing] = useState(false);
+  const [eraserTrail, setEraserTrail] = useState<Array<{ x: number; y: number }>>([]);
+  const [erasePreview, setErasePreview] = useState<AnnotationRecord[] | null>(null);
+  const erasePreviewRef = useRef<AnnotationRecord[] | null>(null);
+  const eraseChangedRef = useRef(false);
+  const pendingEraseCommitRef = useRef(false);
+  const lastErasePtRef = useRef<{ x: number; y: number } | null>(null);
+  const noteRectsRef = useRef<Map<string, PixelRect>>(new Map());
   const draggingNoteRef = useRef<{
     id: string;
     startX: number;
@@ -117,7 +132,25 @@ export function PageAnnotationLayer({
     if (activeTool !== 'note' && activeTool !== 'read' && selectedNoteId) {
       commitAndCloseSelectedNote();
     }
+    if (activeTool !== 'eraser') {
+      setEraserCursor(null);
+      setIsErasing(false);
+      setEraserTrail([]);
+      if (!pendingEraseCommitRef.current) {
+        erasePreviewRef.current = null;
+        setErasePreview(null);
+      }
+    }
   }, [activeTool]);
+
+  // Clear local erase preview once the committed Dexie snapshot arrives (no 1-frame flash)
+  useEffect(() => {
+    if (pendingEraseCommitRef.current) {
+      pendingEraseCommitRef.current = false;
+      erasePreviewRef.current = null;
+      setErasePreview(null);
+    }
+  }, [annotations]);
 
   // Compute viewport-clamped coordinates for the portaled note editor box
   useLayoutEffect(() => {
@@ -217,7 +250,71 @@ export function PageAnnotationLayer({
     };
   };
 
+  const toLocalPixelPoint = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): { x: number; y: number } | null => {
+    const rect = layerRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+      y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+    };
+  };
+
   const handleLayerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (activeTool === 'eraser') {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const pt = toLocalPixelPoint(event);
+      if (!pt) return;
+
+      // Measure rendered note bounding boxes once at drag start
+      const measuredNotes = new Map<string, PixelRect>();
+      const layer = layerRef.current;
+      if (layer) {
+        const layerRect = layer.getBoundingClientRect();
+        layer.querySelectorAll<HTMLElement>('[data-note-id]').forEach((el) => {
+          const noteId = el.dataset.noteId;
+          if (!noteId) return;
+          const r = el.getBoundingClientRect();
+          measuredNotes.set(noteId, {
+            x: r.left - layerRect.left,
+            y: r.top - layerRect.top,
+            width: r.width,
+            height: r.height,
+          });
+        });
+      }
+      noteRectsRef.current = measuredNotes;
+
+      setEraserCursor(pt);
+      setIsErasing(true);
+      setEraserTrail([pt]);
+      lastErasePtRef.current = pt;
+      erasePreviewRef.current = annotations;
+      eraseChangedRef.current = false;
+
+      const res = applyEraserSegment(
+        annotations,
+        pt.x,
+        pt.y,
+        pt.x,
+        pt.y,
+        eraserRadius,
+        width,
+        height,
+        measuredNotes,
+      );
+      if (res.changed) {
+        eraseChangedRef.current = true;
+        erasePreviewRef.current = res.next;
+        setErasePreview(res.next);
+      }
+      return;
+    }
+
     if (activeTool === 'pen') {
       event.preventDefault();
       event.stopPropagation();
@@ -268,6 +365,36 @@ export function PageAnnotationLayer({
   };
 
   const handleLayerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (activeTool === 'eraser') {
+      const pt = toLocalPixelPoint(event);
+      if (pt) {
+        setEraserCursor(pt);
+        if (isErasing && lastErasePtRef.current && erasePreviewRef.current) {
+          event.preventDefault();
+          const prev = lastErasePtRef.current;
+          lastErasePtRef.current = pt;
+          setEraserTrail((trail) => [...trail.slice(-9), pt]);
+          const res = applyEraserSegment(
+            erasePreviewRef.current,
+            prev.x,
+            prev.y,
+            pt.x,
+            pt.y,
+            eraserRadius,
+            width,
+            height,
+            noteRectsRef.current,
+          );
+          if (res.changed) {
+            eraseChangedRef.current = true;
+            erasePreviewRef.current = res.next;
+            setErasePreview(res.next);
+          }
+        }
+      }
+      return;
+    }
+
     if (draggingNoteRef.current) {
       const drag = draggingNoteRef.current;
       const rect = layerRef.current?.getBoundingClientRect();
@@ -292,6 +419,30 @@ export function PageAnnotationLayer({
   };
 
   const handleLayerPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (activeTool === 'eraser' && isErasing) {
+      event.stopPropagation();
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture release error
+      }
+      setIsErasing(false);
+      setEraserTrail([]);
+      lastErasePtRef.current = null;
+      if (eraseChangedRef.current && erasePreviewRef.current && onApplyPageAnnotations) {
+        pendingEraseCommitRef.current = true;
+        onApplyPageAnnotations(pageNumber, erasePreviewRef.current);
+      } else {
+        erasePreviewRef.current = null;
+        setErasePreview(null);
+      }
+      eraseChangedRef.current = false;
+      if (event.pointerType !== 'mouse') {
+        setEraserCursor(null);
+      }
+      return;
+    }
+
     if (draggingNoteRef.current) {
       const drag = draggingNoteRef.current;
       draggingNoteRef.current = null;
@@ -398,8 +549,10 @@ export function PageAnnotationLayer({
       : activeTool === 'note'
         ? 'cursor-text'
         : activeTool === 'eraser'
-          ? 'cursor-pointer'
+          ? 'cursor-none'
           : '';
+
+  const renderedAnnotations = erasePreview ?? annotations;
 
   const selectedPayload =
     selectedNote && selectedNote.payload.kind === 'note' ? selectedNote.payload : null;
@@ -410,8 +563,12 @@ export function PageAnnotationLayer({
       onPointerDown={handleLayerPointerDown}
       onPointerMove={handleLayerPointerMove}
       onPointerUp={handleLayerPointerUp}
+      onPointerCancel={handleLayerPointerUp}
+      onPointerLeave={() => {
+        if (!isErasing) setEraserCursor(null);
+      }}
       className={`absolute inset-0 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
-      style={{ touchAction: activeTool === 'pen' ? 'none' : undefined }}
+      style={{ touchAction: activeTool === 'pen' || activeTool === 'eraser' ? 'none' : undefined }}
     >
       {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
       <svg
@@ -420,23 +577,11 @@ export function PageAnnotationLayer({
         className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
         style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
       >
-        {annotations.map((ann) => {
+        {renderedAnnotations.map((ann) => {
           if (ann.payload.kind !== 'highlight') return null;
-          const isEraser = activeTool === 'eraser';
           const opacity = getHighlightOpacity(ann.color, isInvertedDarkPaper);
           return (
-            <g
-              key={ann.id}
-              className={isEraser ? 'pointer-events-auto cursor-pointer hover:opacity-55' : undefined}
-              onClick={
-                isEraser
-                  ? (e) => {
-                      e.stopPropagation();
-                      onDeleteAnnotation(ann.id);
-                    }
-                  : undefined
-              }
-            >
+            <g key={ann.id}>
               {ann.payload.rects.map((rect, idx) => {
                 const seed = `${ann.id}-${idx}`;
                 return (
@@ -459,7 +604,7 @@ export function PageAnnotationLayer({
         preserveAspectRatio="none"
         className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
       >
-        {annotations.map((ann) => {
+        {renderedAnnotations.map((ann) => {
           if (
             ann.payload.kind === 'note' ||
             ann.payload.kind === 'ink' ||
@@ -467,20 +612,8 @@ export function PageAnnotationLayer({
           ) {
             return null;
           }
-          const isEraser = activeTool === 'eraser';
           return (
-            <g
-              key={ann.id}
-              className={isEraser ? 'pointer-events-auto cursor-pointer hover:opacity-55' : undefined}
-              onClick={
-                isEraser
-                  ? (e) => {
-                      e.stopPropagation();
-                      onDeleteAnnotation(ann.id);
-                    }
-                  : undefined
-              }
-            >
+            <g key={ann.id}>
               {ann.payload.rects.map((rect, idx) => {
                 const seed = `${ann.id}-${idx}`;
                 if (ann.payload.kind === 'strike') {
@@ -531,26 +664,10 @@ export function PageAnnotationLayer({
           viewBox={`0 0 ${width} ${height}`}
           className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
         >
-          {annotations.map((ann) => {
+          {renderedAnnotations.map((ann) => {
             if (ann.payload.kind !== 'ink') return null;
             const d = buildInkSvgPath(ann.payload.points, ann.payload.strokeWidth, width, height);
-            const isEraser = activeTool === 'eraser';
-            return (
-              <path
-                key={ann.id}
-                d={d}
-                fill={ann.color}
-                className={isEraser ? 'pointer-events-auto cursor-pointer hover:opacity-45' : undefined}
-                onClick={
-                  isEraser
-                    ? (e) => {
-                        e.stopPropagation();
-                        onDeleteAnnotation(ann.id);
-                      }
-                    : undefined
-                }
-              />
-            );
+            return <path key={ann.id} d={d} fill={ann.color} />;
           })}
           {liveStroke && liveStroke.length > 0 && (
             <path d={buildInkSvgPath(liveStroke, 3.6, width, height)} fill={activeInkColor} />
@@ -559,10 +676,9 @@ export function PageAnnotationLayer({
       )}
 
       {/* Committed Caveat Brush Notes on the Paper */}
-      {annotations.map((ann) => {
+      {renderedAnnotations.map((ann) => {
         if (ann.payload.kind !== 'note') return null;
         const payload = ann.payload;
-        const isEraser = activeTool === 'eraser';
         const isBeingEdited = selectedNoteId === ann.id;
         const displayX = dragPos?.id === ann.id ? dragPos.x : payload.x;
         const displayY = dragPos?.id === ann.id ? dragPos.y : payload.y;
@@ -570,26 +686,24 @@ export function PageAnnotationLayer({
         return (
           <div
             key={ann.id}
+            data-note-id={ann.id}
             style={{
               left: `${displayX * 100}%`,
               top: `${displayY * 100}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
             }}
-            className={`pointer-events-auto absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''}`}
+            className={`${
+              activeTool === 'eraser' ? 'pointer-events-none' : 'pointer-events-auto'
+            } absolute z-[3] max-w-[68%] ${isBeingEdited ? 'opacity-25' : ''}`}
             onClick={(e) => {
+              if (activeTool === 'eraser') return;
               e.stopPropagation();
-              if (isEraser) {
-                onDeleteAnnotation(ann.id);
-                return;
-              }
               setSelectedNoteId(ann.id);
               setDraft(payload.text);
             }}
           >
             <span
-              className={`font-note block select-none whitespace-pre-wrap break-words leading-tight ${
-                isEraser ? 'cursor-pointer hover:opacity-50' : 'cursor-text'
-              }`}
+              className="font-note block cursor-text select-none whitespace-pre-wrap break-words leading-tight"
               style={{
                 color: ann.color,
                 fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
@@ -600,6 +714,52 @@ export function PageAnnotationLayer({
           </div>
         );
       })}
+
+      {/* Tactile Rounded Eraser Ball & Soft Drag Trail */}
+      {activeTool === 'eraser' && (
+        <>
+          {isErasing && eraserTrail.length >= 2 && width > 0 && height > 0 && (
+            <svg
+              width={width}
+              height={height}
+              viewBox={`0 0 ${width} ${height}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[4] h-full w-full"
+            >
+              <path
+                d={eraserTrail
+                  .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+                  .join(' ')}
+                fill="none"
+                stroke="rgba(190, 24, 93, 0.14)"
+                strokeWidth={eraserRadius * 1.4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+          {eraserCursor && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[4] rounded-full transition-transform duration-75"
+              style={{
+                left: eraserCursor.x,
+                top: eraserCursor.y,
+                width: eraserRadius * 2,
+                height: eraserRadius * 2,
+                transform: `translate(-50%, -50%) scale(${isErasing ? 0.92 : 1})`,
+                backgroundColor: isErasing
+                  ? 'rgba(252, 232, 240, 0.72)'
+                  : 'rgba(255, 250, 248, 0.65)',
+                border: isErasing ? '1.5px solid var(--primary)' : '1.5px solid var(--ink)',
+                boxShadow: isErasing
+                  ? '0 2px 8px rgba(190, 24, 93, 0.2), inset 0 1px 3px rgba(255, 255, 255, 0.85)'
+                  : '0 2px 8px rgba(35, 26, 29, 0.16), inset 0 1px 3px rgba(255, 255, 255, 0.85)',
+              }}
+            />
+          )}
+        </>
+      )}
 
       {/* Portaled Archival Note Editor Box (escapes grabfold's capture-phase click swallow!) */}
       {selectedNote &&
