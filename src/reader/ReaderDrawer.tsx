@@ -10,6 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import emptyNotesSvg from '@/assets/illustrations/empty-notes.svg';
 import type { AnnotationRecord, BookmarkRecord } from '@/db/schema';
+import { getNoteFontFamily } from './annotationUtils';
 import {
   countOutlineItems,
   filterAnnotations,
@@ -696,7 +697,10 @@ function NotesBody({
                               {ann.payload.kind === 'note' ? (
                                 <p
                                   className="font-note line-clamp-3 break-words text-[16.5px] leading-snug"
-                                  style={{ color: ann.color }}
+                                  style={{
+                                    color: ann.color,
+                                    fontFamily: getNoteFontFamily(ann.payload.font),
+                                  }}
                                 >
                                   {ann.payload.text || 'Empty note'}
                                 </p>
