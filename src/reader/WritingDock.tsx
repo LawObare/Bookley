@@ -190,7 +190,7 @@ export function WritingDock({
           {showEraserSizes && (
             <div className="flex items-center gap-1.5" role="group" aria-label="Eraser size">
               <span className="pr-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
-                Drag to erase
+                Hover to erase
               </span>
               {ERASER_SIZES.map((sz) => {
                 const isActive = eraserSize === sz.id;
