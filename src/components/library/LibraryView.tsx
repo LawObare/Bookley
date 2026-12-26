@@ -44,6 +44,7 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import { BookCover } from './BookCover';
 import { getBookProgressPercent } from './colorUtils';
 import { CoverGrid } from './CoverGrid';
+import { isShelfDecorId } from './ShelfDecor';
 import { ShelfCustomizeModal } from './ShelfCustomizeModal';
 import { StandingBookshelf } from './StandingBookshelf';
 
@@ -436,9 +437,11 @@ export function LibraryView({
   const headingLabel =
     filter === 'all' ? 'All Books' : filter === 'reading' ? 'Currently Reading' : 'Finished Books';
 
-  const activeDecor = customizingTarget.category
-    ? customizingTarget.category.decor
-    : shelfStyle.defaultDecor;
+  const activeDecor = (
+    customizingTarget.category
+      ? customizingTarget.category.decor
+      : shelfStyle.defaultDecor
+  ).filter(isShelfDecorId);
 
   const handleChangeDecor = (decor: ShelfDecorId[]) => {
     const currentPlacements = customizingTarget.category
