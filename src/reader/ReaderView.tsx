@@ -1051,13 +1051,21 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         }`}
         onPointerDown={(e) => {
           if (zoom <= 1 || activeTool !== 'read') return;
+          const el = stageRef.current;
+          if (!el) return;
+          const targetNode = e.target as Node | null;
+          if (targetNode && !el.contains(targetNode)) return;
+          if (
+            targetNode instanceof Element &&
+            targetNode.closest('[role="dialog"], [data-note-editor], button, input, textarea, select, a')
+          ) {
+            return;
+          }
           const isMiddleClick = e.button === 1;
           const isLeftClickOutsidePage =
             e.button === 0 && !(e.target as Element | null)?.closest('[data-page-number]');
           if (!isMiddleClick && !isLeftClickOutsidePage) return;
           if (isMiddleClick) e.preventDefault();
-          const el = stageRef.current;
-          if (!el) return;
           panStateRef.current = {
             pointerId: e.pointerId,
             startX: e.clientX,
