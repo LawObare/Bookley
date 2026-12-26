@@ -101,8 +101,15 @@ export function PageAnnotationLayer({
   onApplyPageAnnotationsRef.current = onApplyPageAnnotations;
   const pageNumberRef = useRef(pageNumber);
   pageNumberRef.current = pageNumber;
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const onUpdateAnnotationRef = useRef(onUpdateAnnotation);
+  onUpdateAnnotationRef.current = onUpdateAnnotation;
+  const dragPosRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  const pendingDragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const draggingNoteRef = useRef<{
     id: string;
+    pointerId: number;
     startX: number;
     startY: number;
     origX: number;
@@ -222,6 +229,24 @@ export function PageAnnotationLayer({
     } else if (!eraseChangedRef.current && !isErasingRef.current && erasePreviewRef.current) {
       erasePreviewRef.current = null;
       setErasePreview(null);
+    }
+
+    // Clear drag preview only once Dexie delivers the committed position (zero snap-back flash)
+    const pendingDrag = pendingDragCommitRef.current;
+    if (pendingDrag) {
+      const committed = annotations.find((a) => a.id === pendingDrag.id);
+      const isSynced =
+        !committed ||
+        (committed.payload.kind === 'note' &&
+          Math.abs(committed.payload.x - pendingDrag.x) < 1e-6 &&
+          Math.abs(committed.payload.y - pendingDrag.y) < 1e-6);
+      if (isSynced) {
+        pendingDragCommitRef.current = null;
+        if (!draggingNoteRef.current) {
+          dragPosRef.current = null;
+          setDragPos(null);
+        }
+      }
     }
   }, [annotations]);
 
@@ -587,61 +612,101 @@ export function PageAnnotationLayer({
 
   // Global pointermove/pointerup/pointercancel listener while dragging a note from paper or editor
   useEffect(() => {
+    const computeNormalizedPos = (
+      clientX: number,
+      clientY: number,
+      drag: { startX: number; startY: number; origX: number; origY: number },
+    ): { x: number; y: number } | null => {
+      const rect = layerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+      return {
+        x: Math.max(0.01, Math.min(0.95, drag.origX + (clientX - drag.startX) / rect.width)),
+        y: Math.max(0.01, Math.min(0.96, drag.origY + (clientY - drag.startY) / rect.height)),
+      };
+    };
+
     const onMove = (e: PointerEvent) => {
       const drag = draggingNoteRef.current;
-      if (!drag) return;
+      if (!drag || e.pointerId !== drag.pointerId) return;
       const rawDx = e.clientX - drag.startX;
       const rawDy = e.clientY - drag.startY;
       if (drag.fromPaper && !drag.moved) {
-        if (Math.hypot(rawDx, rawDy) < 5) return;
+        if (Math.hypot(rawDx, rawDy) < 4) return;
         drag.moved = true;
+        // Rebase start coords so movement starts smoothly from 0px without a threshold jump
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
+        const initial = { id: drag.id, x: drag.origX, y: drag.origY };
+        dragPosRef.current = initial;
+        setDragPos(initial);
+        return;
       }
-      const rect = layerRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) return;
-      const dx = rawDx / rect.width;
-      const dy = rawDy / rect.height;
-      setDragPos({
-        id: drag.id,
-        x: Math.max(0.02, Math.min(0.92, drag.origX + dx)),
-        y: Math.max(0.02, Math.min(0.92, drag.origY + dy)),
-      });
+      const pos = computeNormalizedPos(e.clientX, e.clientY, drag);
+      if (!pos) return;
+      const next = { id: drag.id, x: pos.x, y: pos.y };
+      dragPosRef.current = next;
+      setDragPos(next);
     };
-    const onUp = () => {
+
+    const onUp = (e: PointerEvent) => {
       const drag = draggingNoteRef.current;
-      if (!drag) return;
+      if (!drag || e.pointerId !== drag.pointerId) return;
       draggingNoteRef.current = null;
       if (drag.fromPaper && !drag.moved) {
+        dragPosRef.current = null;
         setDragPos(null);
-        const target = annotations.find((a) => a.id === drag.id);
+        const target = annotationsRef.current.find((a) => a.id === drag.id);
         if (target && target.payload.kind === 'note') {
           setSelectedNoteId(target.id);
           setDraft(target.payload.text);
         }
         return;
       }
-      setDragPos((latest) => {
-        if (latest && latest.id === drag.id) {
-          const target = annotations.find((a) => a.id === drag.id);
-          if (target && target.payload.kind === 'note') {
-            onUpdateAnnotation({
-              ...target,
-              payload: { ...target.payload, x: latest.x, y: latest.y },
-              updatedAt: new Date().toISOString(),
-            });
-          }
+      const exactPos = computeNormalizedPos(e.clientX, e.clientY, drag);
+      const latest = exactPos
+        ? { id: drag.id, x: exactPos.x, y: exactPos.y }
+        : dragPosRef.current?.id === drag.id
+          ? dragPosRef.current
+          : null;
+      if (
+        latest &&
+        (Math.abs(latest.x - drag.origX) > 1e-6 || Math.abs(latest.y - drag.origY) > 1e-6)
+      ) {
+        const target = annotationsRef.current.find((a) => a.id === drag.id);
+        if (target && target.payload.kind === 'note') {
+          dragPosRef.current = latest;
+          pendingDragCommitRef.current = latest;
+          setDragPos(latest);
+          onUpdateAnnotationRef.current({
+            ...target,
+            payload: { ...target.payload, x: latest.x, y: latest.y },
+            updatedAt: new Date().toISOString(),
+          });
+          return;
         }
-        return null;
-      });
+      }
+      dragPosRef.current = null;
+      setDragPos(null);
     };
+
+    const onCancel = (e: PointerEvent) => {
+      const drag = draggingNoteRef.current;
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      draggingNoteRef.current = null;
+      dragPosRef.current = null;
+      pendingDragCommitRef.current = null;
+      setDragPos(null);
+    };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointercancel', onCancel);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointercancel', onCancel);
     };
-  }, [annotations, onUpdateAnnotation, setDraft]);
+  }, [setDraft]);
 
   const commitNotePatch = (record: AnnotationRecord, patch: Partial<NotePayload>, color?: string) => {
     if (record.payload.kind !== 'note') return;
@@ -828,10 +893,11 @@ export function PageAnnotationLayer({
               top: `${displayY * 100}%`,
               maxWidth: `${Math.max(16, (0.98 - displayX) * 100)}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
+              transformOrigin: '0 0',
             }}
             className={`${
               isInteractiveNote
-                ? 'pointer-events-auto cursor-grab rounded-[4px] px-1 -mx-1 transition-colors hover:bg-[var(--paper)]/75 hover:ring-1 hover:ring-[var(--border-strong)] active:cursor-grabbing'
+                ? 'pointer-events-auto cursor-grab touch-none rounded-[4px] px-1 -mx-1 py-0.5 -my-0.5 transition-colors hover:bg-[var(--paper)]/75 hover:ring-1 hover:ring-[var(--border-strong)] active:cursor-grabbing'
                 : 'pointer-events-none'
             } absolute z-[3] ${isBeingEdited ? 'opacity-25' : ''} ${
               isDraggingThis ? 'opacity-90' : ''
@@ -842,8 +908,10 @@ export function PageAnnotationLayer({
               e.preventDefault();
               e.stopPropagation();
               setNoteCursor(null);
+              pendingDragCommitRef.current = null;
               draggingNoteRef.current = {
                 id: ann.id,
+                pointerId: e.pointerId,
                 startX: e.clientX,
                 startY: e.clientY,
                 origX: payload.x,
@@ -992,9 +1060,13 @@ export function PageAnnotationLayer({
               {/* Quiet top drag strip */}
               <div
                 onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button !== 0) return;
+                  e.preventDefault();
                   e.stopPropagation();
+                  pendingDragCommitRef.current = null;
                   draggingNoteRef.current = {
                     id: selectedNote.id,
+                    pointerId: e.pointerId,
                     startX: e.clientX,
                     startY: e.clientY,
                     origX: selectedPayload.x,
@@ -1002,7 +1074,7 @@ export function PageAnnotationLayer({
                   };
                 }}
                 title="Drag to move note"
-                className="flex cursor-grab items-center gap-1.5 border-b border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)] active:cursor-grabbing"
+                className="flex cursor-grab select-none touch-none items-center gap-1.5 border-b border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--ink-muted)] active:cursor-grabbing"
               >
                 <DotsSixVertical size={14} aria-hidden="true" />
                 <span>Move note</span>
