@@ -17,6 +17,7 @@ import {
 } from '@phosphor-icons/react';
 import emptyLibrarySvg from '@/assets/illustrations/empty-library.svg';
 import emptySearchSvg from '@/assets/illustrations/empty-search.svg';
+import { CircularProgress } from '@/components/common/CircularProgress';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
   exportBookNotes,
@@ -40,6 +41,8 @@ import type {
 } from '@/db/schema';
 import { useShelfCustomization } from '@/hooks/useShelfCustomization';
 import type { ThemeMode } from '@/hooks/useTheme';
+import { BookCover } from './BookCover';
+import { getBookProgressPercent } from './colorUtils';
 import { CoverGrid } from './CoverGrid';
 import { ShelfCustomizeModal } from './ShelfCustomizeModal';
 import { StandingBookshelf } from './StandingBookshelf';
@@ -121,6 +124,7 @@ export function LibraryView({
   } | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
+  const [detailsBook, setDetailsBook] = useState<BookRecord | null>(null);
   const [coverEditingBook, setCoverEditingBook] = useState<BookRecord | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editAuthor, setEditAuthor] = useState('');
@@ -738,6 +742,7 @@ export function LibraryView({
                 isDark={theme === 'dark'}
                 showGeneralWhenFiltered={showGeneralShelf}
                 onOpenBook={onOpenBook}
+                onShowDetails={setDetailsBook}
                 onRenameBook={openRename}
                 onChangeCover={setCoverEditingBook}
                 onSetShelf={handleSetShelf}
@@ -754,6 +759,7 @@ export function LibraryView({
                 books={filteredBooks}
                 categories={categories}
                 onOpenBook={onOpenBook}
+                onShowDetails={setDetailsBook}
                 onRenameBook={openRename}
                 onChangeCover={setCoverEditingBook}
                 onSetShelf={handleSetShelf}
@@ -845,6 +851,97 @@ export function LibraryView({
           onChangeDecor={handleChangeDecor}
           onClose={() => setCustomizingTarget({ open: false, category: null })}
         />
+      )}
+
+      {/* Book Details Modal (shows reading progress & metadata cleanly on demand) */}
+      {detailsBook && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setDetailsBook(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Details for ${detailsBook.title}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <div className="flex gap-5">
+              <div className="w-[108px] shrink-0">
+                <BookCover book={detailsBook} />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
+                <div>
+                  <h2 className="font-display line-clamp-3 text-[18px] font-semibold leading-snug text-[var(--ink)]">
+                    {detailsBook.title}
+                  </h2>
+                  {detailsBook.author && (
+                    <p className="mt-1 truncate text-[13.5px] text-[var(--ink-muted)]">
+                      {detailsBook.author}
+                    </p>
+                  )}
+                  <p className="mt-1.5 text-[12px] text-[var(--ink-muted)]">
+                    {detailsBook.categoryId
+                      ? categories.find((c) => c.id === detailsBook.categoryId)?.name ?? 'General'
+                      : 'General'}
+                    {' · '}
+                    {detailsBook.fileSize >= 1024 * 1024
+                      ? `${(detailsBook.fileSize / (1024 * 1024)).toFixed(1)} MB`
+                      : `${Math.max(1, Math.round(detailsBook.fileSize / 1024))} KB`}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3.5 rounded-[8px] border border-[var(--border)] bg-[var(--canvas)] p-3">
+                  <CircularProgress
+                    percent={getBookProgressPercent(detailsBook)}
+                    size={52}
+                    strokeWidth={4}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-semibold text-[var(--ink)]">
+                      {detailsBook.shelf === 'finished'
+                        ? 'Finished'
+                        : detailsBook.shelf === 'reading'
+                          ? 'Currently Reading'
+                          : 'Unread'}
+                    </p>
+                    <p className="text-[12.5px] tabular-nums text-[var(--ink-muted)]">
+                      Page {detailsBook.currentPage} of {detailsBook.pageCount}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+              <span className="text-[12px] text-[var(--ink-muted)]">
+                {detailsBook.lastReadAt
+                  ? `Last read ${new Date(detailsBook.lastReadAt).toLocaleDateString()}`
+                  : 'Not opened yet'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailsBook(null)}
+                  className="px-3 py-1.5 text-[13.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailsBook;
+                    setDetailsBook(null);
+                    onOpenBook(target);
+                  }}
+                  className="rounded-[7px] bg-[var(--primary)] px-4 py-1.5 text-[13.5px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+                >
+                  Open Book
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Hidden custom cover image input */}
