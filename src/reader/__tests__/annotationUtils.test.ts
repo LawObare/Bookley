@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildHandCirclePath,
+  buildHandHighlightPath,
+  buildHandStrikePath,
+  buildHandUnderlinePath,
+  buildInkSvgPath,
+  deterministicNoteTilt,
+  getSvgPathFromStroke,
+  mergeNearbyLineRects,
+  normalizeDomRects,
+} from '../annotationUtils';
+
+describe('annotationUtils', () => {
+  it('computes deterministic subtle note tilt within [-1.2, 1.2]', () => {
+    const a1 = deterministicNoteTilt('note-alpha');
+    const a2 = deterministicNoteTilt('note-alpha');
+    const b = deterministicNoteTilt('note-beta');
+    expect(a1).toBe(a2);
+    expect(a1).toBeGreaterThanOrEqual(-1.2);
+    expect(a1).toBeLessThanOrEqual(1.2);
+    expect(b).toBeGreaterThanOrEqual(-1.2);
+    expect(b).toBeLessThanOrEqual(1.2);
+  });
+
+  it('generates SVG paths for strokes and hand-drawn markups', () => {
+    expect(getSvgPathFromStroke([])).toBe('');
+    const strokePath = getSvgPathFromStroke([
+      [10, 10],
+      [20, 15],
+      [30, 12],
+    ]);
+    expect(strokePath.startsWith('M ')).toBe(true);
+    expect(strokePath.endsWith('Z')).toBe(true);
+
+    const ink = buildInkSvgPath(
+      [
+        { x: 0.1, y: 0.2 },
+        { x: 0.2, y: 0.25 },
+        { x: 0.3, y: 0.22 },
+      ],
+      4,
+      400,
+      600,
+    );
+    expect(ink.length).toBeGreaterThan(10);
+
+    const rect = { x: 0.1, y: 0.3, width: 0.4, height: 0.04 };
+    expect(buildHandHighlightPath(rect, 'seed')).toContain('Z');
+    expect(buildHandStrikePath(rect, 'seed')).toContain('C ');
+    expect(buildHandUnderlinePath(rect, 'seed')).toContain('T ');
+    expect(buildHandCirclePath(rect, 'seed')).toContain('C ');
+  });
+
+  it('normalizes DOM rects and merges adjacent same-line spans', () => {
+    const container = { left: 100, top: 200, width: 500, height: 800 };
+    const rects = normalizeDomRects(
+      [
+        { left: 150, top: 280, width: 60, height: 16 },
+        { left: 214, top: 280, width: 80, height: 16 },
+        { left: 150, top: 320, width: 100, height: 16 },
+      ],
+      container,
+    );
+    expect(rects).toHaveLength(2);
+    expect(rects[0].x).toBeCloseTo(0.1, 3);
+    expect(rects[0].width).toBeCloseTo((294 - 150) / 500, 3);
+    expect(rects[1].y).toBeCloseTo(120 / 800, 3);
+  });
+
+  it('keeps separate lines apart when merging rects', () => {
+    const merged = mergeNearbyLineRects([
+      { x: 0.1, y: 0.1, width: 0.2, height: 0.02 },
+      { x: 0.1, y: 0.2, width: 0.2, height: 0.02 },
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+});
