@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { DotsSixVertical, Trash } from '@phosphor-icons/react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Check, DotsSixVertical, Trash } from '@phosphor-icons/react';
 import type { AnnotationRecord, NormalizedPoint, NotePayload } from '@/db/schema';
 import {
   buildHandCirclePath,
@@ -53,6 +53,7 @@ export function PageAnnotationLayer({
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [draftNoteText, setDraftNoteText] = useState('');
   const [liveStroke, setLiveStroke] = useState<NormalizedPoint[] | null>(null);
+  const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const draggingNoteRef = useRef<{
     id: string;
     startX: number;
@@ -63,6 +64,26 @@ export function PageAnnotationLayer({
 
   const selectedNote = annotations.find((a) => a.id === selectedNoteId) ?? null;
 
+  const commitAndCloseSelectedNote = useCallback(() => {
+    if (!selectedNoteId) return;
+    const note = annotations.find((a) => a.id === selectedNoteId);
+    const trimmed = draftNoteText.trim();
+    if (note && note.payload.kind === 'note') {
+      if (!trimmed) {
+        onDeleteAnnotation(note.id);
+      } else if (draftNoteText !== note.payload.text) {
+        onUpdateAnnotation({
+          ...note,
+          payload: { ...note.payload, text: draftNoteText },
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    setSelectedNoteId(null);
+    setDraftNoteText('');
+  }, [selectedNoteId, annotations, draftNoteText, onDeleteAnnotation, onUpdateAnnotation]);
+
+  // Keep local draft synced only when switching to a different note
   useEffect(() => {
     if (selectedNote && selectedNote.payload.kind === 'note') {
       setDraftNoteText(selectedNote.payload.text);
@@ -70,8 +91,8 @@ export function PageAnnotationLayer({
   }, [selectedNoteId]);
 
   useEffect(() => {
-    if (activeTool !== 'note' && activeTool !== 'read') {
-      setSelectedNoteId(null);
+    if (activeTool !== 'note' && activeTool !== 'read' && selectedNoteId) {
+      commitAndCloseSelectedNote();
     }
   }, [activeTool]);
 
@@ -150,6 +171,10 @@ export function PageAnnotationLayer({
       if (event.target !== event.currentTarget) return;
       event.preventDefault();
       event.stopPropagation();
+      if (selectedNoteId) {
+        commitAndCloseSelectedNote();
+        return;
+      }
       const pt = toNormalizedPoint(event);
       if (!pt) return;
       const id = crypto.randomUUID();
@@ -162,8 +187,8 @@ export function PageAnnotationLayer({
         color: activeInkColor,
         payload: {
           kind: 'note',
-          x: pt.x,
-          y: pt.y,
+          x: Math.min(0.82, Math.max(0.02, pt.x)),
+          y: Math.min(0.88, Math.max(0.02, pt.y)),
           size: 'M',
           tiltDeg: deterministicNoteTilt(id),
           text: '',
@@ -177,8 +202,8 @@ export function PageAnnotationLayer({
       return;
     }
 
-    if (activeTool === 'read' && event.target === event.currentTarget) {
-      setSelectedNoteId(null);
+    if (activeTool === 'read' && event.target === event.currentTarget && selectedNoteId) {
+      commitAndCloseSelectedNote();
     }
   };
 
@@ -187,18 +212,12 @@ export function PageAnnotationLayer({
       const drag = draggingNoteRef.current;
       const rect = layerRef.current?.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return;
-      const target = annotations.find((a) => a.id === drag.id);
-      if (!target || target.payload.kind !== 'note') return;
       const dx = (event.clientX - drag.startX) / rect.width;
       const dy = (event.clientY - drag.startY) / rect.height;
-      onUpdateAnnotation({
-        ...target,
-        payload: {
-          ...target.payload,
-          x: Math.max(0.02, Math.min(0.92, drag.origX + dx)),
-          y: Math.max(0.02, Math.min(0.94, drag.origY + dy)),
-        },
-        updatedAt: new Date().toISOString(),
+      setDragPos({
+        id: drag.id,
+        x: Math.max(0.02, Math.min(0.92, drag.origX + dx)),
+        y: Math.max(0.02, Math.min(0.92, drag.origY + dy)),
       });
       return;
     }
@@ -214,7 +233,19 @@ export function PageAnnotationLayer({
 
   const handleLayerPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (draggingNoteRef.current) {
+      const drag = draggingNoteRef.current;
       draggingNoteRef.current = null;
+      if (dragPos && dragPos.id === drag.id) {
+        const target = annotations.find((a) => a.id === drag.id);
+        if (target && target.payload.kind === 'note') {
+          onUpdateAnnotation({
+            ...target,
+            payload: { ...target.payload, x: dragPos.x, y: dragPos.y },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+      setDragPos(null);
       return;
     }
 
@@ -259,7 +290,8 @@ export function PageAnnotationLayer({
     });
   };
 
-  const capturesLayerPointer = activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser';
+  const capturesLayerPointer =
+    activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser' || selectedNoteId !== null;
   const cursorClass =
     activeTool === 'pen'
       ? 'cursor-crosshair'
@@ -387,19 +419,146 @@ export function PageAnnotationLayer({
         </svg>
       )}
 
-      {/* Caveat Brush Interlinear Notes (Direct Ink on Paper — Zero Sticky-Note Boxes) */}
+      {/* Caveat Brush Interlinear Notes (Smooth Multi-Line Text Box Editor + Direct Ink Display) */}
       {annotations.map((ann) => {
         if (ann.payload.kind !== 'note') return null;
         const payload = ann.payload;
         const isSelected = selectedNoteId === ann.id;
         const isEraser = activeTool === 'eraser';
+        const displayX = dragPos?.id === ann.id ? dragPos.x : payload.x;
+        const displayY = dragPos?.id === ann.id ? dragPos.y : payload.y;
+
+        // Clamp the 264px editor box cleanly inside the page so it never overflows edges
+        const editorLeftPx =
+          width > 0 ? Math.max(8, Math.min(displayX * width, width - 272)) : 8;
+        const editorTopPx =
+          height > 0 ? Math.max(8, Math.min(displayY * height, height - 156)) : 8;
+
+        if (isSelected) {
+          return (
+            <div
+              key={ann.id}
+              style={{
+                left: editorLeftPx,
+                top: editorTopPx,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto absolute z-30 flex w-[264px] max-w-[calc(100%-16px)] flex-col overflow-hidden rounded-[8px] border border-[var(--border-strong)] bg-[var(--paper)] shadow-[0_12px_30px_rgba(0,0,0,0.2)]"
+            >
+              {/* Compact Editor Toolbar */}
+              <div className="flex items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--canvas)] px-2 py-1.5 text-[11px] text-[var(--ink-secondary)]">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Drag to move note"
+                    aria-label="Drag to move note"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      layerRef.current?.setPointerCapture(e.pointerId);
+                      draggingNoteRef.current = {
+                        id: ann.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: payload.x,
+                        origY: payload.y,
+                      };
+                    }}
+                    className="cursor-grab p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)] active:cursor-grabbing"
+                  >
+                    <DotsSixVertical size={14} />
+                  </button>
+
+                  {(['S', 'M', 'L'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => commitNotePatch(ann, { size: sz })}
+                      className={`rounded-[3px] px-1.5 py-0.5 font-semibold ${
+                        payload.size === sz
+                          ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                          : 'hover:bg-[var(--desk)]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+
+                  <span aria-hidden="true" className="mx-0.5 h-[12px] w-[1px] bg-[var(--border)]" />
+
+                  {FOUNTAIN_INKS.map((ink) => (
+                    <button
+                      key={ink.id}
+                      type="button"
+                      title={ink.label}
+                      aria-label={ink.label}
+                      onClick={() => commitNotePatch(ann, {}, ink.color)}
+                      className={`h-[13px] w-[13px] rounded-full border ${
+                        ann.color === ink.color
+                          ? 'scale-110 border-[var(--ink)]'
+                          : 'border-black/20'
+                      }`}
+                      style={{ backgroundColor: ink.color }}
+                    />
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    title="Delete note"
+                    aria-label="Delete note"
+                    onClick={() => {
+                      setSelectedNoteId(null);
+                      setDraftNoteText('');
+                      onDeleteAnnotation(ann.id);
+                    }}
+                    className="rounded-[4px] p-1 text-[var(--error)] hover:bg-[var(--error-bg)]"
+                  >
+                    <Trash size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Done (Ctrl+Enter)"
+                    aria-label="Save note"
+                    onClick={commitAndCloseSelectedNote}
+                    className="rounded-[4px] bg-[var(--primary)] p-1 text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+                  >
+                    <Check size={13} weight="bold" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Smooth Multi-Line Text Box */}
+              <textarea
+                rows={3}
+                autoFocus
+                value={draftNoteText}
+                placeholder="Write your note…"
+                onChange={(e) => setDraftNoteText(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+                    e.preventDefault();
+                    commitAndCloseSelectedNote();
+                  }
+                }}
+                className="font-note w-full resize-y bg-[var(--paper)] px-3 py-2 leading-snug placeholder:text-[var(--ink-muted)]/60 focus:outline-none"
+                style={{
+                  color: ann.color,
+                  fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
+                }}
+              />
+            </div>
+          );
+        }
 
         return (
           <div
             key={ann.id}
             style={{
-              left: `${payload.x * 100}%`,
-              top: `${payload.y * 100}%`,
+              left: `${displayX * 100}%`,
+              top: `${displayY * 100}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
             }}
             className="pointer-events-auto absolute max-w-[68%]"
@@ -413,118 +572,17 @@ export function PageAnnotationLayer({
               setDraftNoteText(payload.text);
             }}
           >
-            {/* Tiny floating inline micro-bar above selected note */}
-            {isSelected && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                style={{ transform: `rotate(${-payload.tiltDeg}deg)` }}
-                className="mb-1 inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--paper)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] shadow-[0_6px_18px_rgba(0,0,0,0.16)]"
-              >
-                <button
-                  type="button"
-                  title="Drag to move note"
-                  aria-label="Drag to move note"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    draggingNoteRef.current = {
-                      id: ann.id,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origX: payload.x,
-                      origY: payload.y,
-                    };
-                  }}
-                  className="cursor-grab text-[var(--ink-muted)] hover:text-[var(--ink)] active:cursor-grabbing"
-                >
-                  <DotsSixVertical size={13} />
-                </button>
-
-                {(['S', 'M', 'L'] as const).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => commitNotePatch(ann, { size: sz })}
-                    className={`rounded-[3px] px-1 py-0.5 font-semibold ${
-                      payload.size === sz
-                        ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
-                        : 'hover:bg-[var(--desk)]'
-                    }`}
-                  >
-                    {sz}
-                  </button>
-                ))}
-
-                <span aria-hidden="true" className="h-[12px] w-[1px] bg-[var(--border)]" />
-
-                {FOUNTAIN_INKS.map((ink) => (
-                  <button
-                    key={ink.id}
-                    type="button"
-                    title={ink.label}
-                    aria-label={ink.label}
-                    onClick={() => commitNotePatch(ann, {}, ink.color)}
-                    className={`h-[12px] w-[12px] rounded-full border ${
-                      ann.color === ink.color ? 'scale-110 border-[var(--ink)]' : 'border-black/20'
-                    }`}
-                    style={{ backgroundColor: ink.color }}
-                  />
-                ))}
-
-                <span aria-hidden="true" className="h-[12px] w-[1px] bg-[var(--border)]" />
-
-                <button
-                  type="button"
-                  title="Delete note"
-                  aria-label="Delete note"
-                  onClick={() => {
-                    setSelectedNoteId(null);
-                    onDeleteAnnotation(ann.id);
-                  }}
-                  className="text-[var(--error)] hover:opacity-75"
-                >
-                  <Trash size={13} />
-                </button>
-              </div>
-            )}
-
-            {isSelected ? (
-              <input
-                type="text"
-                autoFocus
-                value={draftNoteText}
-                placeholder="Write a note…"
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDraftNoteText(val);
-                  commitNotePatch(ann, { text: val });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === 'Escape') {
-                    e.stopPropagation();
-                    setSelectedNoteId(null);
-                  }
-                }}
-                className="font-note min-w-[140px] border-b border-dashed border-[var(--primary)]/55 bg-transparent leading-tight focus:outline-none"
-                style={{
-                  color: ann.color,
-                  fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
-                }}
-              />
-            ) : (
-              <span
-                className={`font-note block select-none whitespace-pre-wrap leading-tight ${
-                  isEraser ? 'cursor-pointer hover:opacity-50' : 'cursor-text'
-                }`}
-                style={{
-                  color: ann.color,
-                  fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
-                }}
-              >
-                {payload.text || 'Note'}
-              </span>
-            )}
+            <span
+              className={`font-note block select-none whitespace-pre-wrap break-words leading-tight ${
+                isEraser ? 'cursor-pointer hover:opacity-50' : 'cursor-text'
+              }`}
+              style={{
+                color: ann.color,
+                fontSize: `${NOTE_SIZE_PX[payload.size]}px`,
+              }}
+            >
+              {payload.text || 'Note'}
+            </span>
           </div>
         );
       })}
