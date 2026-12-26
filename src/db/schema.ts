@@ -13,15 +13,21 @@ export type ShelfLabelStyle = 'clean' | 'plaque';
 export type ShelfDecorId =
   | 'snake-plant'
   | 'pothos'
+  | 'fern'
   | 'cactus'
   | 'bonsai'
-  | 'sleeping-cat'
   | 'mug'
+  | 'teapot'
   | 'lamp'
   | 'globe'
   | 'hourglass'
   | 'candle'
-  | 'inkwell';
+  | 'inkwell'
+  | 'radio'
+  | 'camera'
+  | 'clock'
+  | 'telescope'
+  | 'crystal';
 
 export interface ShelfDecorPlacement {
   id: ShelfDecorId;
