@@ -151,27 +151,25 @@ export function ReaderSettingsPopover({
         </div>
       )}
 
-      {!isMobile && (
-        <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
-          <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page Turn</span>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => onChangePageTurnMode('fold')}
-              className={segClass(pageTurnMode === 'fold')}
-            >
-              Soft Fold
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangePageTurnMode('curl')}
-              className={segClass(pageTurnMode === 'curl')}
-            >
-              3D Curl
-            </button>
-          </div>
+      <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
+        <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page Turn</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangePageTurnMode('fold')}
+            className={segClass(pageTurnMode === 'fold')}
+          >
+            Soft Fold
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangePageTurnMode('curl')}
+            className={segClass(pageTurnMode === 'curl')}
+          >
+            3D Curl
+          </button>
         </div>
-      )}
+      </div>
 
       <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page-Turn Sound</span>
