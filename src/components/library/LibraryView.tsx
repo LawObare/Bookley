@@ -40,6 +40,7 @@ import type {
   ShelfDecorId,
   ShelfDecorPlacement,
 } from '@/db/schema';
+import { useAppUpdater } from '@/hooks/useAppUpdater';
 import { useShelfCustomization } from '@/hooks/useShelfCustomization';
 import type { ThemeMode } from '@/hooks/useTheme';
 import { BookCover } from './BookCover';
@@ -113,6 +114,7 @@ export function LibraryView({
   onDeleteBook,
 }: LibraryViewProps) {
   const { shelfStyle, updateShelfStyle } = useShelfCustomization();
+  const updater = useAppUpdater();
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
     const stored =
@@ -695,6 +697,45 @@ export function LibraryView({
         </div>
       </header>
 
+      {/* Quiet In-App Desktop Update Bar */}
+      {updater.availableVersion && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b border-[var(--border)] bg-[var(--paper)] px-4 py-2 text-[13px] text-[var(--ink)] md:px-7"
+        >
+          <div className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-2">
+            <span>
+              {updater.status === 'downloading'
+                ? `Downloading Bookley v${updater.availableVersion}… ${updater.progressPct}%`
+                : updater.status === 'error'
+                  ? updater.error ?? 'Could not install update.'
+                  : `Bookley v${updater.availableVersion} is ready to install.`}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={updater.status === 'downloading'}
+                onClick={() => void updater.installUpdate()}
+                className="rounded-[6px] bg-[var(--primary)] px-3 py-1 text-[12.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-60"
+              >
+                {updater.status === 'downloading' ? 'Installing…' : 'Update & Restart'}
+              </button>
+              {updater.status !== 'downloading' && (
+                <button
+                  type="button"
+                  onClick={updater.dismiss}
+                  aria-label="Dismiss update notice"
+                  className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Compact Search Row */}
       <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
         <label className="flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
@@ -791,15 +832,40 @@ export function LibraryView({
         )}
       </main>
 
-      {/* Quiet Footer: Licenses & Backup */}
+      {/* Quiet Footer: Licenses, Updates & Backup */}
       <footer className="safe-pb mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
-        <button
-          type="button"
-          onClick={() => setShowLicenses(true)}
-          className="transition-colors hover:text-[var(--ink)]"
-        >
-          Licenses
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowLicenses(true)}
+            className="transition-colors hover:text-[var(--ink)]"
+          >
+            Licenses
+          </button>
+          {updater.isSupported && (
+            <>
+              <span aria-hidden="true" className="opacity-50">
+                ·
+              </span>
+              <button
+                type="button"
+                disabled={updater.status === 'checking' || updater.status === 'downloading'}
+                onClick={() => {
+                  void updater.checkNow().then((res) => {
+                    if (res.state === 'up-to-date') {
+                      showNotice('info', 'Bookley is up to date.');
+                    } else if (res.state === 'error') {
+                      showNotice('error', 'Could not check for updates right now.');
+                    }
+                  });
+                }}
+                className="transition-colors hover:text-[var(--ink)] disabled:opacity-50"
+              >
+                {updater.status === 'checking' ? 'Checking…' : 'Check for updates'}
+              </button>
+            </>
+          )}
+        </div>
 
         <div className="flex items-center gap-3">
           {(books.length > 0 || categories.length > 0) && (
