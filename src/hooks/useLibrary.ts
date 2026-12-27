@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { MAX_DECOR_PER_SHELF } from '@/components/library/ShelfDecor';
 import {
   db,
   type BookRecord,
@@ -79,9 +80,9 @@ export function useLibrary() {
       decor: ShelfDecorId[],
       decorPlacements?: ShelfDecorPlacement[],
     ) => {
-      const nextDecor = decor.slice(0, 3);
+      const nextDecor = decor.slice(0, MAX_DECOR_PER_SHELF);
       const nextPlacements = decorPlacements
-        ? decorPlacements.slice(0, 3)
+        ? decorPlacements.slice(0, MAX_DECOR_PER_SHELF)
         : nextDecor.map((decorId) => ({ id: decorId, slot: 999 }));
       await db.categories.update(id, { decor: nextDecor, decorPlacements: nextPlacements });
     },
