@@ -66,8 +66,12 @@ export type ShelfDecorId =
 
 export interface ShelfDecorPlacement {
   id: ShelfDecorId;
-  /** Book index before which this prop sits (0 = far left, k = before book k, 999 = far right). */
+  /** Book index before which this prop sits (0 = far left, k = before book k, 999 = free/open shelf). */
   slot: number;
+  /** Optional normalized horizontal position along the shelf floor (0.06..0.94). */
+  x?: number;
+  /** Optional 0-based tier index for multi-tier shelves; defaults to the last tier when omitted. */
+  tier?: number;
 }
 
 export interface ShelfCategoryRecord {
