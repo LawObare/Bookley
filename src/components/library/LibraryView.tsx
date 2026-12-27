@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent 
 import {
   Books,
   CheckCircle,
-  Export,
   FolderSimplePlus,
   Info,
   MagnifyingGlass,
@@ -596,26 +595,6 @@ export function LibraryView({
 
             <button
               type="button"
-              onClick={handleExportBackup}
-              title="Export backup"
-              aria-label="Export backup"
-              className="hidden h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:inline-flex"
-            >
-              <Export size={19} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => backupInputRef.current?.click()}
-              title="Import notes or backup"
-              aria-label="Import notes or backup"
-              className="hidden h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:inline-flex"
-            >
-              <UploadSimple size={19} />
-            </button>
-
-            <button
-              type="button"
               disabled={isImporting}
               onClick={() => fileInputRef.current?.click()}
               className="ml-1 inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3.5 py-2 text-[13.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)] disabled:opacity-60"
@@ -627,9 +606,9 @@ export function LibraryView({
         </div>
       </header>
 
-      {/* Mobile Compact Search & Backup Row */}
-      <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
+      {/* Mobile Compact Search Row */}
+      <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
+        <label className="flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
           <MagnifyingGlass size={16} aria-hidden="true" />
           <input
             type="search"
@@ -640,24 +619,6 @@ export function LibraryView({
             className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
         </label>
-        <button
-          type="button"
-          onClick={handleExportBackup}
-          title="Export backup"
-          aria-label="Export backup"
-          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:hidden"
-        >
-          <Export size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => backupInputRef.current?.click()}
-          title="Import notes or backup"
-          aria-label="Import notes or backup"
-          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:hidden"
-        >
-          <UploadSimple size={16} />
-        </button>
       </div>
 
       {/* Main Content */}
@@ -735,6 +696,31 @@ export function LibraryView({
           </section>
         )}
       </main>
+
+      {/* Quiet Backup Footer */}
+      <footer className="mx-auto flex w-full max-w-[1180px] items-center justify-end gap-3 px-4 pb-5 pt-2 text-[12px] text-[var(--ink-muted)] md:px-8">
+        {(books.length > 0 || categories.length > 0) && (
+          <>
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="transition-colors hover:text-[var(--ink)]"
+            >
+              Export backup
+            </button>
+            <span aria-hidden="true" className="opacity-50">
+              ·
+            </span>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() => backupInputRef.current?.click()}
+          className="transition-colors hover:text-[var(--ink)]"
+        >
+          Import backup
+        </button>
+      </footer>
 
       {/* Drag-and-drop overlay */}
       {isDragging && (
