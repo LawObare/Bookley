@@ -38,7 +38,7 @@ export function ReaderSearchBar({
     <div
       role="search"
       aria-label="Search in book"
-      className="absolute top-[52px] right-3 z-40 flex w-[min(340px,calc(100vw-24px))] flex-col overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--paper)] shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
+      className="absolute top-[calc(52px+env(safe-area-inset-top,0px))] right-3 z-40 flex w-[min(340px,calc(100vw-24px))] flex-col overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--paper)] shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
     >
       <div className="flex items-center gap-1.5 px-2.5 py-2">
         <MagnifyingGlass size={16} className="shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
