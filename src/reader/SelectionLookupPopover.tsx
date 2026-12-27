@@ -793,6 +793,18 @@ export function SelectionLookupPopover({
                   </ul>
                 </section>
               )}
+
+              {(displayedWiki || result?.dictionary?.source === 'wiktionary') && (
+                <p className="border-t border-[var(--border)] pt-2 text-[10.5px] text-[var(--ink-muted)]">
+                  Content from{' '}
+                  {displayedWiki && result?.dictionary?.source === 'wiktionary'
+                    ? 'Wikipedia & Wiktionary'
+                    : displayedWiki
+                      ? 'Wikipedia'
+                      : 'Wiktionary'}{' '}
+                  (CC BY-SA 4.0)
+                </p>
+              )}
             </div>
           )}
         </div>
