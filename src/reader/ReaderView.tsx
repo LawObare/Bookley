@@ -53,11 +53,9 @@ import {
 } from './grabfoldAdapter';
 import {
   applyPinchRubberBand,
-  applySwipeEdgeResistance,
   clampZoom,
   computeZoomAnchorScroll,
   MAX_READER_ZOOM,
-  shouldCommitPageSwipe,
 } from './mobileGestureUtils';
 import {
   clampSidebarWidth,
@@ -233,8 +231,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   } | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const swipeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const swipeAnimatingRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingZoomAnchorRef = useRef<{
     u: number;
@@ -246,12 +242,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   zoomRef.current = zoom;
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
-  const currentPageRef = useRef(currentPage);
-  currentPageRef.current = currentPage;
-  const pageCountRef = useRef(pageCount);
-  pageCountRef.current = pageCount;
-  const chromeHiddenRef = useRef(chromeHidden);
-  chromeHiddenRef.current = chromeHidden;
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
@@ -348,24 +340,38 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [isMobile, activeTool, zoom, showSearch, showSettings, mobileSheetTab, lookupState]);
 
-  // Clear pending tap / swipe / notice timers on unmount
+  // Clear pending tap / notice timers on unmount
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current !== null) clearTimeout(singleTapTimerRef.current);
-      if (swipeAnimTimerRef.current !== null) clearTimeout(swipeAnimTimerRef.current);
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
     };
   }, []);
 
-  // Observe reader stage size for crisp zoomed rendering and WebGL textures
+  // Observe reader stage size while ignoring Android soft-keyboard height shrinks
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const update = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setStageSize({ width: rect.width, height: rect.height });
-      }
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const activeEl = document.activeElement;
+      const isKeyboardInput =
+        activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement;
+      setStageSize((prev) => {
+        if (
+          isMobileRef.current &&
+          isKeyboardInput &&
+          Math.abs(rect.width - prev.width) < 2 &&
+          rect.height < prev.height
+        ) {
+          return prev;
+        }
+        if (Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1) {
+          return prev;
+        }
+        return { width: rect.width, height: rect.height };
+      });
     };
     update();
     const ro = new ResizeObserver(update);
@@ -577,80 +583,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [book.id, pageCount],
   );
 
-  const mobileTurnPage = useCallback(
-    (direction: 'next' | 'prev', source: 'drag' | 'api') => {
-      const current = currentPageRef.current;
-      const total = pageCountRef.current;
-      const target =
-        direction === 'next'
-          ? getNextPage(current, total, 'single')
-          : getPrevPage(current, total, 'single');
-      const wrap = mobilePageTransformRef.current;
-      if (target === current) {
-        if (wrap) {
-          wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
-          wrap.style.transform = 'translate3d(0, 0, 0)';
-        }
-        return;
-      }
-      if (swipeAnimatingRef.current) return;
-      soundRef.current?.play({
-        direction,
-        from: current,
-        to: target,
-        duration: 200,
-        jump: false,
-        hard: false,
-        source,
-      });
-      if (zoomRef.current > 1 || !wrap) {
-        persistPage(target);
-        return;
-      }
-      swipeAnimatingRef.current = true;
-      wrap.style.transition =
-        'transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease-out';
-      wrap.style.transform = `translate3d(${direction === 'next' ? '-100%' : '100%'}, 0, 0)`;
-      wrap.style.opacity = '0.35';
-      if (swipeAnimTimerRef.current !== null) clearTimeout(swipeAnimTimerRef.current);
-      swipeAnimTimerRef.current = setTimeout(() => {
-        persistPage(target);
-        const el = mobilePageTransformRef.current;
-        if (!el) {
-          swipeAnimatingRef.current = false;
-          swipeAnimTimerRef.current = null;
-          return;
-        }
-        el.style.transition = 'none';
-        el.style.transform = `translate3d(${direction === 'next' ? '26px' : '-26px'}, 0, 0)`;
-        el.style.opacity = '0.6';
-        requestAnimationFrame(() => {
-          const el2 = mobilePageTransformRef.current;
-          if (!el2) {
-            swipeAnimatingRef.current = false;
-            return;
-          }
-          el2.style.transition =
-            'transform 175ms cubic-bezier(0.22, 1, 0.36, 1), opacity 175ms ease-out';
-          el2.style.transform = 'translate3d(0, 0, 0)';
-          el2.style.opacity = '1';
-          swipeAnimTimerRef.current = setTimeout(() => {
-            const el3 = mobilePageTransformRef.current;
-            if (el3) {
-              el3.style.transition = '';
-              el3.style.transform = '';
-              el3.style.opacity = '';
-            }
-            swipeAnimatingRef.current = false;
-            swipeAnimTimerRef.current = null;
-          }, 190);
-        });
-      }, 145);
-    },
-    [persistPage],
-  );
-
-  // Unified native touch handler on mobile: 60fps GPU pinch-zoom (any tool) + smooth swipe & taps
+  // Clean mobile TouchEvent handler: 60fps GPU pinch (any tool) + double-tap & center chrome tap.
+  // GrabfoldBook owns 100% of 1-finger page-flip drags at zoom <= 1; native scroll owns zoom > 1.
   useEffect(() => {
     if (!isMobile) return;
     const el = stageRef.current;
@@ -671,12 +605,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       ty: number;
     } | null = null;
 
-    let swipe: {
+    let tap: {
       startX: number;
       startY: number;
       startTime: number;
-      lastDx: number;
-      horizontalLocked: boolean;
       hadSelectionOnStart: boolean;
     } | null = null;
 
@@ -694,6 +626,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       const t1 = touches[1];
       const startDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       if (startDist < 8) return;
+      bookHandleRef.current?.book?.cancelDrag();
       const startMidX = (t0.clientX + t1.clientX) / 2;
       const startMidY = (t0.clientY + t1.clientY) / 2;
       const pageEl = el.querySelector('[data-page-canvas]') ?? mobilePageTransformRef.current;
@@ -714,11 +647,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         tx: 0,
         ty: 0,
       };
-      if (swipe?.horizontalLocked && mobilePageTransformRef.current) {
-        mobilePageTransformRef.current.style.transition = '';
-        mobilePageTransformRef.current.style.transform = '';
-      }
-      swipe = null;
+      tap = null;
       if (singleTapTimerRef.current !== null) {
         clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
@@ -770,12 +699,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         if (activeToolRef.current !== 'read' || isNoteTarget(e.target)) return;
         const t = e.touches[0];
         const sel = window.getSelection();
-        swipe = {
+        tap = {
           startX: t.clientX,
           startY: t.clientY,
           startTime: Date.now(),
-          lastDx: 0,
-          horizontalLocked: false,
           hadSelectionOnStart: Boolean(sel && !sel.isCollapsed),
         };
       }
@@ -806,36 +733,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             wrap.style.transform = `translate3d(${pinch.tx}px, ${pinch.ty}px, 0) scale(${pinch.liveRatio})`;
           }
         }
-        return;
-      }
-
-      if (pinch) return;
-      if (!swipe || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      const dx = t.clientX - swipe.startX;
-      const dy = t.clientY - swipe.startY;
-      swipe.lastDx = dx;
-
-      // Keep native 2D inertial scrolling untouched while zoomed in
-      if (zoomRef.current > 1 || swipe.hadSelectionOnStart) return;
-      if (activeToolRef.current !== 'read' || swipeAnimatingRef.current) return;
-
-      if (!swipe.horizontalLocked) {
-        if (Math.hypot(dx, dy) > 8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-          swipe.horizontalLocked = true;
-        } else {
-          return;
-        }
-      }
-
-      e.preventDefault();
-      const wrap = mobilePageTransformRef.current;
-      if (wrap) {
-        const canPrev = currentPageRef.current > 1;
-        const canNext = currentPageRef.current < pageCountRef.current;
-        const visualDx = applySwipeEdgeResistance(dx, canPrev, canNext);
-        wrap.style.transition = 'none';
-        wrap.style.transform = `translate3d(${visualDx}px, 0, 0)`;
       }
     };
 
@@ -847,44 +744,34 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return;
       }
 
-      if (!swipe || e.touches.length > 0) return;
-      const activeSwipe = swipe;
-      swipe = null;
+      if (!tap || e.touches.length > 0) return;
+      const activeTap = tap;
+      tap = null;
 
       if (Date.now() < justPinchedUntil) return;
+      if (bookHandleRef.current?.book?.isTurning) return;
       const changed = e.changedTouches[0];
-      const endX = changed ? changed.clientX : activeSwipe.startX + activeSwipe.lastDx;
-      const endY = changed ? changed.clientY : activeSwipe.startY;
-      const dx = endX - activeSwipe.startX;
-      const dy = endY - activeSwipe.startY;
-      const elapsed = Date.now() - activeSwipe.startTime;
-
-      if (activeSwipe.horizontalLocked) {
-        const dir = shouldCommitPageSwipe(dx, elapsed, el.clientWidth);
-        if (dir === 1 && currentPageRef.current < pageCountRef.current) {
-          mobileTurnPage('next', 'drag');
-        } else if (dir === -1 && currentPageRef.current > 1) {
-          mobileTurnPage('prev', 'drag');
-        } else if (mobilePageTransformRef.current) {
-          const wrap = mobilePageTransformRef.current;
-          wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
-          wrap.style.transform = 'translate3d(0, 0, 0)';
-        }
-        return;
-      }
+      if (!changed) return;
+      const dx = changed.clientX - activeTap.startX;
+      const dy = changed.clientY - activeTap.startY;
+      const elapsed = Date.now() - activeTap.startTime;
 
       const sel = window.getSelection();
       const hasSelection = Boolean(sel && !sel.isCollapsed);
       if (
         Math.hypot(dx, dy) < 10 &&
-        elapsed < 260 &&
-        !activeSwipe.hadSelectionOnStart &&
+        elapsed < 250 &&
+        !activeTap.hadSelectionOnStart &&
         !hasSelection &&
         activeToolRef.current === 'read'
       ) {
         const now = Date.now();
         const prev = lastTapRef.current;
-        if (prev && now - prev.time < 280 && Math.hypot(endX - prev.x, endY - prev.y) < 32) {
+        if (
+          prev &&
+          now - prev.time < 280 &&
+          Math.hypot(changed.clientX - prev.x, changed.clientY - prev.y) < 32
+        ) {
           lastTapRef.current = null;
           if (singleTapTimerRef.current !== null) {
             clearTimeout(singleTapTimerRef.current);
@@ -893,25 +780,17 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           if (zoomRef.current > 1.05) {
             commitZoomAtPoint(1);
           } else {
-            commitZoomAtPoint(1.75, endX, endY);
+            commitZoomAtPoint(1.75, changed.clientX, changed.clientY);
           }
         } else {
-          lastTapRef.current = { x: endX, y: endY, time: now };
+          lastTapRef.current = { x: changed.clientX, y: changed.clientY, time: now };
           if (zoomRef.current <= 1) {
-            const rect = el.getBoundingClientRect();
-            const ratioX = (endX - rect.left) / Math.max(1, rect.width);
             if (singleTapTimerRef.current !== null) {
               clearTimeout(singleTapTimerRef.current);
             }
             singleTapTimerRef.current = setTimeout(() => {
               singleTapTimerRef.current = null;
-              if (ratioX < 0.16) {
-                mobileTurnPage('prev', 'api');
-              } else if (ratioX > 0.84) {
-                mobileTurnPage('next', 'api');
-              } else {
-                setChromeHidden((prevHidden) => !prevHidden);
-              }
+              setChromeHidden((prevHidden) => !prevHidden);
             }, 260);
           }
         }
@@ -924,12 +803,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         pinch = null;
         finishPinch(activePinch);
       }
-      if (swipe?.horizontalLocked && mobilePageTransformRef.current) {
-        const wrap = mobilePageTransformRef.current;
-        wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
-        wrap.style.transform = 'translate3d(0, 0, 0)';
-      }
-      swipe = null;
+      tap = null;
     };
 
     el.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -942,44 +816,48 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, [isMobile, commitZoomAtPoint, mobileTurnPage]);
+  }, [isMobile, commitZoomAtPoint]);
 
   const handleScrub = useCallback(
     (targetPage: number) => {
       const clamped = clampPage(targetPage, pageCount);
       persistPage(clamped);
-      if (!isMobile && zoom <= 1 && bookHandleRef.current) {
+      if (zoom <= 1 && bookHandleRef.current) {
         bookHandleRef.current.jumpTo(
           pdfPageToGrabfoldPosition(clamped, pageCount, effectiveLayout),
         );
       }
     },
-    [isMobile, pageCount, persistPage, zoom, effectiveLayout],
+    [pageCount, persistPage, zoom, effectiveLayout],
   );
 
   const handleNext = useCallback(() => {
-    if (isMobile) {
-      mobileTurnPage('next', 'api');
-      return;
-    }
     if (zoom <= 1 && bookHandleRef.current) {
       void bookHandleRef.current.next();
       return;
     }
     persistPage(getNextPage(currentPage, pageCount, effectiveLayout));
-  }, [isMobile, mobileTurnPage, zoom, currentPage, pageCount, effectiveLayout, persistPage]);
+  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
   const handlePrev = useCallback(() => {
-    if (isMobile) {
-      mobileTurnPage('prev', 'api');
-      return;
-    }
     if (zoom <= 1 && bookHandleRef.current) {
       void bookHandleRef.current.prev();
       return;
     }
     persistPage(getPrevPage(currentPage, pageCount, effectiveLayout));
-  }, [isMobile, mobileTurnPage, zoom, currentPage, pageCount, effectiveLayout, persistPage]);
+  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
+
+  const handleSelectTool = useCallback((tool: ReaderTool) => {
+    setActiveTool(tool);
+    if (tool !== 'read') {
+      setShowSearch(false);
+      setShowSettings(false);
+      setSelectionMenu(null);
+      setFloatingSelection(null);
+      setLookupState(null);
+      window.getSelection()?.removeAllRanges();
+    }
+  }, []);
 
   const handleToggleBookmark = useCallback(async () => {
     if (currentBookmark) {
@@ -1140,12 +1018,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     };
   }, []);
 
-  // Dismiss lookup & context menus when switching away from Read mode or turning pages
+  // Dismiss lookup & context menus and clear text selection when switching away from Read mode
   useEffect(() => {
     if (activeTool !== 'read') {
       setSelectionMenu(null);
       setFloatingSelection(null);
       setLookupState(null);
+      window.getSelection()?.removeAllRanges();
     }
   }, [activeTool]);
 
@@ -1567,6 +1446,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           isDark={theme === 'dark'}
           darkPaperMode={darkPaperMode}
           isCompact={isMobile}
+          disableTextSelection={isMobile && (activeTool === 'highlight' || activeTool === 'markup')}
           isBookmarked={isBookmarked}
           annotations={pageAnnotations}
           activeTool={activeTool}
@@ -1742,8 +1622,18 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <button
             type="button"
             onClick={() => {
+              const opening = !showSearch;
               setShowSettings(false);
-              setShowSearch((prev) => !prev);
+              if (opening) {
+                setLookupState(null);
+                setSelectionMenu(null);
+                setFloatingSelection(null);
+                window.getSelection()?.removeAllRanges();
+                if (isMobile && activeTool !== 'read') {
+                  setActiveTool('read');
+                }
+              }
+              setShowSearch(opening);
             }}
             aria-label="Search in book"
             aria-expanded={showSearch}
@@ -2091,21 +1981,57 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </form>
         ) : !pdfDoc ? (
           <p className="text-[14px] text-[var(--ink-muted)]">Opening book…</p>
+        ) : isMobile && zoom <= 1 ? (
+          /* Real Grabfold book flip animation on mobile (with GPU pinch wrapper & stable bounds) */
+          <div className="relative flex h-full w-full items-center justify-center">
+            <div
+              ref={mobilePageTransformRef}
+              style={{ width: mobileMaxWidth, height: mobileMaxHeight }}
+              className="relative flex items-center justify-center"
+            >
+              <GrabfoldBook
+                key={`${book.id}-${effectiveLayout}-${pageTurnMode}-mobile`}
+                ref={bookHandleRef}
+                sheets={grabfoldShape.sheets}
+                covers="none"
+                lastBack={grabfoldShape.lastBack}
+                layout={effectiveLayout}
+                fit="contain"
+                pageRatio={pageRatio}
+                position={grabfoldPosition}
+                onPositionChange={(pos) => {
+                  const nextPdf = grabfoldPositionToPdfPage(pos, pageCount, effectiveLayout);
+                  if (nextPdf !== currentPage) {
+                    persistPage(nextPdf);
+                  }
+                }}
+                renderPage={renderGrabfoldPage}
+                foldRenderer={foldRenderer}
+                sound={soundRef.current}
+                gestures={activeTool === 'read'}
+                peek={false}
+                flick={activeTool === 'read'}
+                grabBlock={false}
+                thickness={4}
+                duration={420}
+                dragThreshold={12}
+                gutter={0.28}
+                shadow={0.38}
+                keyboard={false}
+                label={book.title}
+                className="h-full w-full"
+              />
+            </div>
+          </div>
         ) : isMobile ? (
-          /* Unified persistent single-page mobile stage (never unmounts across 1.0x <-> 3.0x zoom) */
-          <div
-            className={
-              zoom > 1
-                ? 'relative m-auto flex'
-                : 'relative flex h-full w-full items-center justify-center'
-            }
-          >
+          /* Zoomed native 2D inertial pan stage on mobile (keeps zoom controls & < > buttons) */
+          <div className="relative m-auto flex">
             <div
               ref={mobilePageTransformRef}
               className="relative flex rounded-[4px] shadow-[0_14px_34px_rgba(35,26,29,0.18),0_2px_6px_rgba(35,26,29,0.08)]"
             >
               <PdfPageCanvas
-                key="mobile-active-page"
+                key="mobile-zoomed-page"
                 doc={pdfDoc}
                 bookId={book.id}
                 pageNumber={currentPage}
@@ -2244,7 +2170,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             eraserSize={eraserSize}
             canUndo={undoStack.length > 0}
             canRedo={redoStack.length > 0}
-            onSelectTool={setActiveTool}
+            onSelectTool={handleSelectTool}
             onSelectMarkupSubtool={setMarkupSubtool}
             onSelectInkColor={setActiveInkColor}
             onSelectHighlightColor={setActiveHighlightColor}
@@ -2318,13 +2244,22 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         )}
       </div>
 
-      {activeTool === 'read' && floatingSelection && !lookupState && !selectionMenu && (
+      {activeTool === 'read' &&
+        floatingSelection &&
+        !lookupState &&
+        !selectionMenu &&
+        !showSearch &&
+        !showSettings &&
+        !mobileSheetTab && (
         <SelectionLookupButton
           anchorRect={floatingSelection.anchorRect}
           text={floatingSelection.text}
           isMobile={isMobile}
           chromeHidden={chromeHidden}
+          isZoomed={zoom > 1}
           onLookup={() => {
+            setShowSearch(false);
+            setShowSettings(false);
             setLookupState({
               query: floatingSelection.text,
               anchorRect: floatingSelection.anchorRect,
@@ -2334,6 +2269,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               context: floatingSelection.context,
             });
             setFloatingSelection(null);
+            window.getSelection()?.removeAllRanges();
           }}
         />
       )}
@@ -2358,6 +2294,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           clientX={selectionMenu.clientX}
           clientY={selectionMenu.clientY}
           onLookup={() => {
+            setShowSearch(false);
+            setShowSettings(false);
             setLookupState({
               query: selectionMenu.text,
               anchorRect: selectionMenu.anchorRect,
@@ -2367,6 +2305,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               context: selectionMenu.context,
             });
             setSelectionMenu(null);
+            window.getSelection()?.removeAllRanges();
           }}
           onFindInBook={() => {
             setShowSettings(false);
@@ -2390,6 +2329,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           anchorRect={lookupState.anchorRect}
           context={lookupState.context}
           canInsertNote={Boolean(lookupState.pageNumber && lookupState.noteAnchor)}
+          isMobile={isMobile}
           onInsertNote={(noteText) => {
             if (!lookupState.pageNumber || !lookupState.noteAnchor) return;
             const noteId = crypto.randomUUID();
