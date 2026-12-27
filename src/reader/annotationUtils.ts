@@ -354,64 +354,68 @@ export function getUnionNormalizedRect(rects: NormalizedRect[]): NormalizedRect 
  */
 export function buildHandArrowPath(
   anchorRect: NormalizedRect,
-  noteTarget: { x: number; y: number; width?: number },
+  noteTarget: { x: number; y: number; width?: number; height?: number },
   seed: string,
   vbHeight = 1000,
 ): string | null {
   const ax1 = anchorRect.x * 1000;
   const ax2 = (anchorRect.x + anchorRect.width) * 1000;
   const acx = (ax1 + ax2) / 2;
-  const ayTop = anchorRect.y * vbHeight;
-  const ayBot = (anchorRect.y + anchorRect.height) * vbHeight;
+  const ay1 = anchorRect.y * vbHeight;
+  const ay2 = (anchorRect.y + anchorRect.height) * vbHeight;
+  const acy = (ay1 + ay2) / 2;
 
-  const nx = noteTarget.x * 1000;
-  const ny = noteTarget.y * vbHeight;
+  const nx1 = noteTarget.x * 1000;
+  const ny1 = noteTarget.y * vbHeight;
   const nw = (noteTarget.width ?? 0.24) * 1000;
+  const nh = noteTarget.height !== undefined ? noteTarget.height * vbHeight : 28;
+  const nx2 = nx1 + nw;
+  const ny2 = ny1 + nh;
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  const WORD_PAD = 4;
+  const NOTE_PAD = 7;
 
   let sx: number;
   let sy: number;
   let ex: number;
   let ey: number;
 
-  if (ny + 18 < ayTop) {
-    // Note above the underlined word
+  if (ny2 + NOTE_PAD + 4 <= ay1) {
+    // Note strictly above the underlined word
     sx = acx;
-    sy = ayTop - 2.5;
-    ex = clamp(acx, nx + 6, nx + Math.max(12, Math.min(nw - 6, 90)));
-    ey = ny + 18;
-  } else if (ny > ayBot + 4) {
-    // Note below the underlined word
+    sy = ay1 - WORD_PAD;
+    ex = clamp(acx, nx1 + 10, Math.max(nx1 + 10, nx2 - 10));
+    ey = ny2 + NOTE_PAD;
+  } else if (ny1 - NOTE_PAD - 4 >= ay2) {
+    // Note strictly below the underlined word
     sx = acx;
-    sy = ayBot + 2;
-    ex = clamp(acx, nx + 8, nx + Math.max(12, Math.min(nw - 6, 90)));
-    ey = ny - 3;
-  } else if (nx > ax2 + 6) {
-    // Note to the right of the underlined word
-    sx = ax2 + 2;
-    sy = ayBot;
-    ex = nx - 5;
-    ey = ny + 9;
-  } else if (nx + nw < ax1 - 6) {
-    // Note to the left of the underlined word
-    sx = ax1 - 2;
-    sy = ayBot;
-    ex = nx + nw + 5;
-    ey = ny + 9;
+    sy = ay2 + WORD_PAD + 1;
+    ex = clamp(acx, nx1 + 10, Math.max(nx1 + 10, nx2 - 10));
+    ey = ny1 - NOTE_PAD;
+  } else if (nx1 - NOTE_PAD - 4 >= ax2) {
+    // Note strictly to the right of the underlined word
+    sx = ax2 + WORD_PAD;
+    sy = acy;
+    ex = nx1 - NOTE_PAD;
+    ey = clamp(acy, ny1 + 8, Math.max(ny1 + 8, ny2 - 8));
+  } else if (nx2 + NOTE_PAD + 4 <= ax1) {
+    // Note strictly to the left of the underlined word
+    sx = ax1 - WORD_PAD;
+    sy = acy;
+    ex = nx2 + NOTE_PAD;
+    ey = clamp(acy, ny1 + 8, Math.max(ny1 + 8, ny2 - 8));
   } else {
-    // Very close / overlapping fallback
-    sx = acx;
-    sy = ayTop - 2;
-    ex = nx;
-    ey = ny + 8;
+    // Overlapping or touching boxes: suppress arrow so it never crosses text
+    return null;
   }
 
   const dx = ex - sx;
   const dy = ey - sy;
   const len = Math.hypot(dx, dy);
-  if (len < 12) return null;
+  if (len < 10) return null;
 
-  const bowMag = Math.min(18, len * 0.22);
+  const bowMag = Math.min(12, len * 0.16);
   const bowSign = seededJitter(seed, 41) >= 0 ? 1 : -1;
   const perpX = (-dy / len) * bowMag * bowSign;
   const perpY = (dx / len) * bowMag * bowSign;
