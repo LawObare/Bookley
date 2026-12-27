@@ -45,6 +45,37 @@ sudo dpkg -i Bookley_0.1.0_amd64.deb
 
 PDFs are stored directly in `AppData/books/<bookId>.pdf` via `TauriFsStorageDriver` (`@tauri-apps/plugin-fs`).
 
+### In-App Auto-Updater (Tauri v2)
+Desktop builds embed `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-process` pointing at:
+`https://github.com/LawObare/Bookley/releases/latest/download/latest.json`
+
+- Signing keypair is stored locally outside the repo at `~/.config/bookley/tauri-updater.key` (private, `chmod 600`) and `~/.config/bookley/tauri-updater.env`, with the public key embedded in `src-tauri/tauri.conf.json`. Back up the private key and password offline.
+- GitHub Actions uses `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets to emit `.AppImage.sig` and `latest.json` on every tagged release.
+- Bookley checks silently on launch and offers a quiet **Check for updates** button in the Library footer.
+
+### Flatpak / Flathub
+Packaging assets live under `packaging/flatpak/`:
+- `app.bookley.reader.yml` (Flatpak manifest targeting `org.gnome.Platform` 48)
+- `app.bookley.reader.desktop`
+- `app.bookley.reader.metainfo.xml`
+
+Validate metadata locally:
+```bash
+appstreamcli validate --pedantic packaging/flatpak/app.bookley.reader.metainfo.xml
+```
+
+Build a local `.flatpak` bundle (after building `src-tauri/target/release/bookley` and installing `flatpak-builder` + GNOME 48 SDK):
+```bash
+flatpak-builder --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/app.bookley.reader.yml
+flatpak build-bundle flatpak-repo Bookley_0.1.0_x86_64.flatpak app.bookley.reader
+```
+
+### Snap / Ubuntu App Center
+`snap/snapcraft.yaml` targets `base: core24` with the `gnome` extension and strict confinement. Register the `bookley` name on [snapcraft.io](https://snapcraft.io), connect the GitHub repository for automated store builds, or build locally with:
+```bash
+snapcraft
+```
+
 ---
 
 ## Android (Capacitor 9)
