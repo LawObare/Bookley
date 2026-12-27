@@ -1518,10 +1518,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           anchorRect={lookupState.anchorRect}
           context={lookupState.context}
           canInsertNote={Boolean(lookupState.pageNumber && lookupState.noteAnchor)}
-          onInsertNote={(shortText) => {
+          onInsertNote={(noteText) => {
             if (!lookupState.pageNumber || !lookupState.noteAnchor) return;
             const id = crypto.randomUUID();
             const now = new Date().toISOString();
+            const initialX =
+              noteText.length > 50
+                ? Math.min(lookupState.noteAnchor.x, 0.58)
+                : lookupState.noteAnchor.x;
             handleAddAnnotation({
               id,
               bookId: book.id,
@@ -1530,12 +1534,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               color: activeInkColor,
               payload: {
                 kind: 'note',
-                x: lookupState.noteAnchor.x,
+                x: initialX,
                 y: lookupState.noteAnchor.y,
                 size: '2XS',
                 font: getPreferredNoteFont(),
                 tiltDeg: deterministicNoteTilt(id),
-                text: shortText,
+                text: noteText,
               },
               createdAt: now,
               updatedAt: now,
