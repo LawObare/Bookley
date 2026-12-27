@@ -1510,7 +1510,7 @@ export function PageAnnotationLayer({
                     commitNotePatch(ann, { width: undefined });
                   }}
                   className={`absolute -left-[9px] top-0 bottom-0 z-[5] flex w-[18px] cursor-ew-resize touch-none items-center justify-center transition-opacity sm:-left-[7px] sm:w-[12px] ${
-                    isResizingThis ? 'opacity-100' : 'opacity-55 sm:opacity-0 sm:group-hover:opacity-100'
+                    isResizingThis ? 'opacity-100' : 'opacity-0 sm:group-hover:opacity-100'
                   }`}
                 >
                   <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
@@ -1526,7 +1526,7 @@ export function PageAnnotationLayer({
                     commitNotePatch(ann, { width: undefined });
                   }}
                   className={`absolute -right-[9px] top-0 bottom-0 z-[5] flex w-[18px] cursor-ew-resize touch-none items-center justify-center transition-opacity sm:-right-[7px] sm:w-[12px] ${
-                    isResizingThis ? 'opacity-100' : 'opacity-55 sm:opacity-0 sm:group-hover:opacity-100'
+                    isResizingThis ? 'opacity-100' : 'opacity-0 sm:group-hover:opacity-100'
                   }`}
                 >
                   <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
