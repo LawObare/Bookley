@@ -1,8 +1,18 @@
 import type { NormalizedRect } from '@/db/schema';
-import { expandRangeToWholeWords, normalizeDomRects } from './annotationUtils';
+import { normalizeDomRects } from './annotationUtils';
 
-export interface IndexedSpanRect {
+export interface RawSpanBox {
   index: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  text: string;
+}
+
+export interface VisualWordBox {
+  lineIndex: number;
+  wordIndex: number;
   left: number;
   top: number;
   right: number;
@@ -15,80 +25,216 @@ export interface WordTokenRange {
   end: number;
 }
 
-export interface WordPixelBox extends WordTokenRange {
-  left: number;
-  right: number;
-}
-
-export interface TouchWordHit {
-  spanIndex: number;
-  textNode: Text;
-  start: number;
-  end: number;
-}
-
 export interface TouchTextSession {
   spanCount: number;
-  resolveWordAtPoint: (clientX: number, clientY: number) => TouchWordHit | null;
+  resolveWordAtPoint: (
+    clientX: number,
+    clientY: number,
+    tightOnly?: boolean,
+  ) => VisualWordBox | null;
   buildSelection: (
-    anchor: TouchWordHit,
-    current: TouchWordHit,
-    layerRect: DOMRect,
+    anchor: VisualWordBox,
+    current: VisualWordBox,
+    liveLayerRect: DOMRect,
   ) => { rects: NormalizedRect[]; text: string } | null;
 }
 
 /**
- * Finds the closest indexed text span to `(x, y)`.
- * Prefers direct hits (with a 3px cushion) and strongly favors horizontal proximity
- * over vertical jumps so finger wobble stays cleanly on the current text line.
+ * Groups measured text spans into visual reading-order lines.
+ * Spans belong to the same line only when they share >= 45% vertical overlap
+ * AND sit within `maxColumnGapPx` horizontally (keeping multi-column layouts separate).
  */
-export function findClosestIndexedSpan(
-  spans: readonly IndexedSpanRect[],
+export function groupSpansIntoVisualLines(
+  spans: readonly RawSpanBox[],
+  maxColumnGapPx = 48,
+): RawSpanBox[][] {
+  if (spans.length === 0) return [];
+
+  const sorted = [...spans].sort((a, b) =>
+    Math.abs(a.top - b.top) > 1 ? a.top - b.top : a.left - b.left,
+  );
+
+  interface LineCluster {
+    spans: RawSpanBox[];
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  }
+
+  const clusters: LineCluster[] = [];
+
+  for (const span of sorted) {
+    const spanH = Math.max(1, span.bottom - span.top);
+    let bestCluster: LineCluster | null = null;
+    let bestGap = Number.POSITIVE_INFINITY;
+
+    for (const cluster of clusters) {
+      const clusterH = Math.max(1, cluster.bottom - cluster.top);
+      const overlap = Math.min(span.bottom, cluster.bottom) - Math.max(span.top, cluster.top);
+      const minH = Math.min(spanH, clusterH);
+      if (overlap < minH * 0.45) continue;
+
+      const gap =
+        span.left > cluster.right
+          ? span.left - cluster.right
+          : cluster.left > span.right
+            ? cluster.left - span.right
+            : 0;
+      if (gap > maxColumnGapPx) continue;
+
+      if (gap < bestGap) {
+        bestGap = gap;
+        bestCluster = cluster;
+      }
+    }
+
+    if (bestCluster) {
+      bestCluster.spans.push(span);
+      bestCluster.top = Math.min(bestCluster.top, span.top);
+      bestCluster.bottom = Math.max(bestCluster.bottom, span.bottom);
+      bestCluster.left = Math.min(bestCluster.left, span.left);
+      bestCluster.right = Math.max(bestCluster.right, span.right);
+    } else {
+      clusters.push({
+        spans: [span],
+        top: span.top,
+        bottom: span.bottom,
+        left: span.left,
+        right: span.right,
+      });
+    }
+  }
+
+  clusters.sort((a, b) =>
+    Math.abs(a.top - b.top) > 2 ? a.top - b.top : a.left - b.left,
+  );
+
+  return clusters.map((cluster) => cluster.spans.sort((a, b) => a.left - b.left));
+}
+
+/**
+ * Merges adjacent non-whitespace word tokens on the same visual line when separated by
+ * at most `maxJoinGapPx` so kerning-split PDF spans (e.g. "Java" + "Script") act as one word.
+ */
+export function mergeSplitLineWords(
+  tokens: readonly Omit<VisualWordBox, 'lineIndex' | 'wordIndex'>[],
+  lineIndex: number,
+  maxJoinGapPx = 2.5,
+): VisualWordBox[] {
+  if (tokens.length === 0) return [];
+  const sorted = [...tokens].sort((a, b) => a.left - b.left);
+  const merged: VisualWordBox[] = [];
+
+  for (const tok of sorted) {
+    const prev = merged[merged.length - 1];
+    if (prev) {
+      const gap = tok.left - prev.right;
+      const verticalOverlap =
+        Math.min(tok.bottom, prev.bottom) - Math.max(tok.top, prev.top);
+      const minH = Math.max(1, Math.min(tok.bottom - tok.top, prev.bottom - prev.top));
+      if (gap <= maxJoinGapPx && verticalOverlap >= minH * 0.2) {
+        prev.left = Math.min(prev.left, tok.left);
+        prev.top = Math.min(prev.top, tok.top);
+        prev.right = Math.max(prev.right, tok.right);
+        prev.bottom = Math.max(prev.bottom, tok.bottom);
+        prev.text = `${prev.text}${tok.text}`;
+        continue;
+      }
+    }
+    merged.push({
+      lineIndex,
+      wordIndex: merged.length,
+      left: tok.left,
+      top: tok.top,
+      right: tok.right,
+      bottom: tok.bottom,
+      text: tok.text,
+    });
+  }
+
+  return merged;
+}
+
+/**
+ * Finds the closest visual word to `(x, y)` within tight tolerances.
+ * Prefers direct hits (3px cushion) and heavily penalizes vertical jumps.
+ */
+export function findClosestVisualWord(
+  lines: readonly (readonly VisualWordBox[])[],
   x: number,
   y: number,
-  maxDistX = 72,
-  maxDistY = 38,
-): IndexedSpanRect | null {
-  if (spans.length === 0) return null;
-
-  // First pass: direct hit inside span rect expanded by 3px
-  let bestDirect: IndexedSpanRect | null = null;
+  maxDistX = 20,
+  maxDistY = 14,
+): VisualWordBox | null {
+  let bestDirect: VisualWordBox | null = null;
   let bestDirectDy = Number.POSITIVE_INFINITY;
   let bestDirectDx = Number.POSITIVE_INFINITY;
-  for (const span of spans) {
-    if (
-      x >= span.left - 3 &&
-      x <= span.right + 3 &&
-      y >= span.top - 3 &&
-      y <= span.bottom + 3
-    ) {
-      const cy = (span.top + span.bottom) / 2;
-      const cx = (span.left + span.right) / 2;
-      const dy = Math.abs(y - cy);
-      const dx = Math.abs(x - cx);
-      if (dy < bestDirectDy - 0.5 || (Math.abs(dy - bestDirectDy) <= 0.5 && dx < bestDirectDx)) {
-        bestDirect = span;
-        bestDirectDy = dy;
-        bestDirectDx = dx;
+
+  for (const line of lines) {
+    for (const word of line) {
+      if (
+        x >= word.left - 3 &&
+        x <= word.right + 3 &&
+        y >= word.top - 3 &&
+        y <= word.bottom + 3
+      ) {
+        const cy = (word.top + word.bottom) / 2;
+        const cx = (word.left + word.right) / 2;
+        const dy = Math.abs(y - cy);
+        const dx = Math.abs(x - cx);
+        if (dy < bestDirectDy - 0.5 || (Math.abs(dy - bestDirectDy) <= 0.5 && dx < bestDirectDx)) {
+          bestDirect = word;
+          bestDirectDy = dy;
+          bestDirectDx = dx;
+        }
       }
     }
   }
   if (bestDirect) return bestDirect;
 
-  // Second pass: nearest span within bounds, weighting vertical distance heavily
-  let best: IndexedSpanRect | null = null;
+  let best: VisualWordBox | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
-  for (const span of spans) {
-    const dx = x < span.left ? span.left - x : x > span.right ? x - span.right : 0;
-    const dy = y < span.top ? span.top - y : y > span.bottom ? y - span.bottom : 0;
-    if (dx > maxDistX || dy > maxDistY) continue;
-    const score = dx + dy * 3.5;
-    if (score < bestScore) {
-      bestScore = score;
-      best = span;
+  for (const line of lines) {
+    for (const word of line) {
+      const dx = x < word.left ? word.left - x : x > word.right ? x - word.right : 0;
+      const dy = y < word.top ? word.top - y : y > word.bottom ? y - word.bottom : 0;
+      if (dx > maxDistX || dy > maxDistY) continue;
+      const score = dx + dy * 4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = word;
+      }
     }
   }
   return best;
+}
+
+/**
+ * Returns every word strictly in visual reading order between `anchor` and `current` (inclusive).
+ */
+export function collectVisualWordRange(
+  lines: readonly (readonly VisualWordBox[])[],
+  anchor: VisualWordBox,
+  current: VisualWordBox,
+): VisualWordBox[] {
+  const anchorFirst =
+    anchor.lineIndex < current.lineIndex ||
+    (anchor.lineIndex === current.lineIndex && anchor.wordIndex <= current.wordIndex);
+  const first = anchorFirst ? anchor : current;
+  const second = anchorFirst ? current : anchor;
+
+  const out: VisualWordBox[] = [];
+  for (let li = first.lineIndex; li <= second.lineIndex; li += 1) {
+    const line = lines[li];
+    if (!line || line.length === 0) continue;
+    const startW = li === first.lineIndex ? first.wordIndex : 0;
+    const endW = li === second.lineIndex ? second.wordIndex : line.length - 1;
+    for (let wi = Math.max(0, startW); wi <= Math.min(line.length - 1, endW); wi += 1) {
+      out.push(line[wi]);
+    }
+  }
+  return out;
 }
 
 /** Extracts non-whitespace token character ranges inside a text string. */
@@ -101,32 +247,6 @@ export function extractWordTokenOffsets(text: string): WordTokenRange[] {
     match = re.exec(text);
   }
   return ranges;
-}
-
-/** Picks the word box containing `clientX` (with 2px pad), else nearest horizontal center. */
-export function pickNearestWordBox(
-  boxes: readonly WordPixelBox[],
-  clientX: number,
-): WordPixelBox | null {
-  if (boxes.length === 0) return null;
-  let bestContain: WordPixelBox | null = null;
-  let bestContainDist = Number.POSITIVE_INFINITY;
-  let bestNearest: WordPixelBox | null = null;
-  let bestNearestDist = Number.POSITIVE_INFINITY;
-
-  for (const box of boxes) {
-    const center = (box.left + box.right) / 2;
-    const dist = Math.abs(clientX - center);
-    if (clientX >= box.left - 2 && clientX <= box.right + 2 && dist < bestContainDist) {
-      bestContain = box;
-      bestContainDist = dist;
-    }
-    if (dist < bestNearestDist) {
-      bestNearest = box;
-      bestNearestDist = dist;
-    }
-  }
-  return bestContain ?? bestNearest;
 }
 
 /**
@@ -161,18 +281,25 @@ export function buildFreeformSweepRect(
   return { x, y, width, height };
 }
 
-interface InternalSpanEntry extends IndexedSpanRect {
-  textNode: Text;
-  wordBoxes: WordPixelBox[] | null;
+interface InternalLineEntry {
+  spans: RawSpanBox[];
+  top: number;
+  bottom: number;
+  words: VisualWordBox[] | null;
 }
 
 /**
- * Builds an ephemeral, cached text-layer hit-testing session for one touch-sweep gesture.
+ * Builds an ephemeral visual-line-ordered text hit-testing session for one touch-sweep gesture.
+ * Measures span bounds once at pointerdown and lazily caches per-line word boxes on demand.
  */
-export function createTouchTextSession(textLayer: Element | null): TouchTextSession {
-  const entries: InternalSpanEntry[] = [];
+export function createTouchTextSession(
+  textLayer: Element | null,
+  layerRect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
+): TouchTextSession {
+  const spanNodes: Text[] = [];
+  const rawSpans: RawSpanBox[] = [];
 
-  if (textLayer) {
+  if (textLayer && layerRect.width > 0 && layerRect.height > 0) {
     const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
     const measureRange = document.createRange();
     let node = walker.nextNode();
@@ -189,17 +316,20 @@ export function createTouchTextSession(textLayer: Element | null): TouchTextSess
         try {
           measureRange.selectNodeContents(textNode);
           const rect = measureRange.getBoundingClientRect();
-          if (rect.width > 0.5 && rect.height > 0.5) {
-            entries.push({
-              index: entries.length,
+          if (
+            rect.width >= 1 &&
+            rect.height >= 2 &&
+            rect.height <= layerRect.height * 0.25
+          ) {
+            rawSpans.push({
+              index: spanNodes.length,
               left: rect.left,
               top: rect.top,
               right: rect.right,
               bottom: rect.bottom,
               text: value,
-              textNode,
-              wordBoxes: null,
             });
+            spanNodes.push(textNode);
           }
         } catch {
           // Skip unmeasurable nodes
@@ -209,81 +339,105 @@ export function createTouchTextSession(textLayer: Element | null): TouchTextSess
     }
   }
 
-  const ensureWordBoxes = (entry: InternalSpanEntry): WordPixelBox[] => {
-    if (entry.wordBoxes) return entry.wordBoxes;
-    const tokens = extractWordTokenOffsets(entry.text);
-    const boxes: WordPixelBox[] = [];
-    const wordRange = document.createRange();
-    for (const token of tokens) {
-      try {
-        wordRange.setStart(entry.textNode, token.start);
-        wordRange.setEnd(entry.textNode, token.end);
-        const rect = wordRange.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          boxes.push({
-            start: token.start,
-            end: token.end,
-            left: rect.left,
-            right: rect.right,
-          });
+  const grouped = groupSpansIntoVisualLines(rawSpans);
+  const lines: InternalLineEntry[] = grouped.map((spans) => ({
+    spans,
+    top: spans.reduce((min, s) => Math.min(min, s.top), Number.POSITIVE_INFINITY),
+    bottom: spans.reduce((max, s) => Math.max(max, s.bottom), Number.NEGATIVE_INFINITY),
+    words: null,
+  }));
+
+  const wordRange = typeof document !== 'undefined' ? document.createRange() : null;
+
+  const ensureLineWords = (lineIndex: number): VisualWordBox[] => {
+    const entry = lines[lineIndex];
+    if (!entry) return [];
+    if (entry.words) return entry.words;
+
+    const rawTokens: Array<Omit<VisualWordBox, 'lineIndex' | 'wordIndex'>> = [];
+    if (wordRange) {
+      for (const span of entry.spans) {
+        const textNode = spanNodes[span.index];
+        if (!textNode) continue;
+        const offsets = extractWordTokenOffsets(span.text);
+        for (const offset of offsets) {
+          try {
+            wordRange.setStart(textNode, offset.start);
+            wordRange.setEnd(textNode, offset.end);
+            const rect = wordRange.getBoundingClientRect();
+            if (rect.width >= 0.5 && rect.height >= 1) {
+              rawTokens.push({
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                text: span.text.slice(offset.start, offset.end),
+              });
+            }
+          } catch {
+            // Skip invalid range
+          }
         }
-      } catch {
-        // Skip invalid token range
       }
     }
-    entry.wordBoxes = boxes;
-    return boxes;
+
+    entry.words = mergeSplitLineWords(rawTokens, lineIndex);
+    return entry.words;
   };
 
   return {
-    spanCount: entries.length,
+    spanCount: rawSpans.length,
 
-    resolveWordAtPoint(clientX: number, clientY: number): TouchWordHit | null {
-      const hitSpan = findClosestIndexedSpan(entries, clientX, clientY);
-      if (!hitSpan) return null;
-      const entry = entries[hitSpan.index];
-      if (!entry) return null;
-      const boxes = ensureWordBoxes(entry);
-      const picked = pickNearestWordBox(boxes, clientX);
-      if (picked) {
-        return {
-          spanIndex: entry.index,
-          textNode: entry.textNode,
-          start: picked.start,
-          end: picked.end,
-        };
+    resolveWordAtPoint(
+      clientX: number,
+      clientY: number,
+      tightOnly = false,
+    ): VisualWordBox | null {
+      const candidateLines: VisualWordBox[][] = [];
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (clientY >= line.top - 24 && clientY <= line.bottom + 24) {
+          candidateLines.push(ensureLineWords(i));
+        }
       }
-      return {
-        spanIndex: entry.index,
-        textNode: entry.textNode,
-        start: 0,
-        end: entry.text.length,
-      };
+      if (candidateLines.length === 0) return null;
+      return findClosestVisualWord(
+        candidateLines,
+        clientX,
+        clientY,
+        tightOnly ? 8 : 20,
+        tightOnly ? 6 : 14,
+      );
     },
 
     buildSelection(
-      anchor: TouchWordHit,
-      current: TouchWordHit,
-      layerRect: DOMRect,
+      anchor: VisualWordBox,
+      current: VisualWordBox,
+      liveLayerRect: DOMRect,
     ): { rects: NormalizedRect[]; text: string } | null {
-      const anchorFirst =
-        anchor.spanIndex < current.spanIndex ||
-        (anchor.spanIndex === current.spanIndex && anchor.start <= current.start);
-      const first = anchorFirst ? anchor : current;
-      const second = anchorFirst ? current : anchor;
-
-      try {
-        const range = document.createRange();
-        range.setStart(first.textNode, first.start);
-        range.setEnd(second.textNode, second.end);
-        const snapped = expandRangeToWholeWords(range, textLayer);
-        const text = snapped.toString().replace(/\s+/g, ' ').trim();
-        const rects = normalizeDomRects(snapped.getClientRects(), layerRect);
-        if (rects.length === 0) return null;
-        return { rects, text };
-      } catch {
-        return null;
+      const minLine = Math.max(0, Math.min(anchor.lineIndex, current.lineIndex));
+      const maxLine = Math.min(lines.length - 1, Math.max(anchor.lineIndex, current.lineIndex));
+      for (let li = minLine; li <= maxLine; li += 1) {
+        ensureLineWords(li);
       }
+      const lineArrays = lines.map((entry) => entry.words ?? []);
+      const words = collectVisualWordRange(lineArrays, anchor, current);
+      if (words.length === 0) return null;
+
+      const domRects = words.map((w) => ({
+        left: w.left,
+        top: w.top,
+        width: w.right - w.left,
+        height: w.bottom - w.top,
+      }));
+      const rects = normalizeDomRects(domRects, liveLayerRect);
+      if (rects.length === 0) return null;
+      const text = words
+        .map((w) => w.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return { rects, text };
     },
   };
 }
