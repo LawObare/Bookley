@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.bookley.reader</id>
+
+  <name>Bookley</name>
+  <summary>Offline-first personal PDF book reader and library</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+
+  <developer id="io.github.lawobare">
+    <name>LawObare</name>
+  </developer>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <description>
+    <p>
+      Bookley is a calm, offline-first PDF book reader and personal library designed with zero
+      accounts, zero cloud hosting, and zero telemetry. Your books and annotations stay strictly
+      on your device.
+    </p>
+    <ul>
+      <li>3D recessed wooden bookshelves with customizable finishes and 52 offline decorative props</li>
+      <li>Two-page spread and single-page reading modes with soft fold and optional WebGL curl turns</li>
+      <li>Six self-hosted handwriting note styles, resizable text boxes, highlights, markups, pen, and eraser</li>
+      <li>Optional zero-key in-app lookup combining Dictionary, Wiktionary, and Wikipedia with arrowed notes</li>
+      <li>Local JSON backup and per-book annotation export</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">app.bookley.reader.desktop</launchable>
+
+  <provides>
+    <mediatype>application/pdf</mediatype>
+  </provides>
+
+  <content_rating type="oars-1.1" />
+
+  <url type="homepage">https://github.com/LawObare/Bookley</url>
+  <url type="bugtracker">https://github.com/LawObare/Bookley/issues</url>
+  <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-27">
+      <description>
+        <p>Initial release featuring customizable 3D bookshelves, Grabfold page turns, handwritten notes, highlights, zero-key lookup, and offline local storage.</p>
+      </description>
+    </release>
+  </releases>
+</component>
