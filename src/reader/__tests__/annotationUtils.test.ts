@@ -281,8 +281,24 @@ describe('annotationUtils', () => {
       expect(path).toContain('L ');
     }
 
-    // Directly overlapping anchor should suppress tiny tangled micro-arrow
+    // Directly overlapping or touching anchor suppresses arrow cleanly
     expect(buildHandArrowPath(anchor, { x: 0.35, y: 0.39 }, 'arrow-close', 1200)).toBeNull();
+    expect(
+      buildHandArrowPath(anchor, { x: 0.28, y: 0.34, width: 0.2, height: 0.055 }, 'arrow-touch', 1200),
+    ).toBeNull();
+
+    // Tall multi-line note above keeps arrowhead strictly below note bottom (ny2)
+    const tallAbove = buildHandArrowPath(
+      anchor,
+      { x: 0.28, y: 0.28, width: 0.22, height: 0.055 },
+      'arrow-tall',
+      1200,
+    );
+    expect(tallAbove).toBeTruthy();
+    const endMatch = tallAbove!.match(/,\s*([\d.]+)\s+([\d.]+)\s+M/);
+    expect(endMatch).not.toBeNull();
+    const endY = Number(endMatch![2]);
+    expect(endY).toBeGreaterThan((0.28 + 0.055) * 1200);
   });
 
   it('smartly snaps partial-word selections to whole words without bleeding into neighbors', () => {
