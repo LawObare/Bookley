@@ -62,10 +62,12 @@ import {
   CONTENTS_DEFAULT_WIDTH,
   CONTENTS_MAX_WIDTH,
   CONTENTS_MIN_WIDTH,
+  findChapterTitleForPage,
   NOTES_DEFAULT_WIDTH,
   NOTES_MAX_WIDTH,
   NOTES_MIN_WIDTH,
 } from './outlineUtils';
+import { BookmarkPopover } from './BookmarkPopover';
 import { extractOutline, openPdfDocument, type PdfOutlineItem } from './pdfEngine';
 import { preRenderPageToBitmapCache, sharedPageBitmapCache } from './pageBitmapCache';
 import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
@@ -88,6 +90,7 @@ import {
   getVisiblePages,
   isCompactViewport,
   LruCache,
+  normalizeBookmarkLabel,
 } from './readerUtils';
 import {
   SelectionContextMenu,
@@ -135,6 +138,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [passwordInput, setPasswordInput] = useState('');
   const [sessionPassword, setSessionPassword] = useState<string | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
+  const [showBookmarkPopover, setShowBookmarkPopover] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [mobileSheetTab, setMobileSheetTab] = useState<ReaderMobileSheetTab | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -297,6 +301,16 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [bookmarks, visiblePages],
   );
 
+  useEffect(() => {
+    setShowBookmarkPopover(false);
+  }, [currentPage]);
+
+  useEffect(() => {
+    if (!currentBookmark) {
+      setShowBookmarkPopover(false);
+    }
+  }, [currentBookmark]);
+
   const grabfoldShape = useMemo(
     () => getGrabfoldShape(pageCount, effectiveLayout),
     [pageCount, effectiveLayout],
@@ -347,12 +361,22 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       zoom > 1 ||
       showSearch ||
       showSettings ||
+      showBookmarkPopover ||
       Boolean(mobileSheetTab) ||
       Boolean(lookupState)
     ) {
       setChromeHidden(false);
     }
-  }, [isMobile, activeTool, zoom, showSearch, showSettings, mobileSheetTab, lookupState]);
+  }, [
+    isMobile,
+    activeTool,
+    zoom,
+    showSearch,
+    showSettings,
+    showBookmarkPopover,
+    mobileSheetTab,
+    lookupState,
+  ]);
 
   // Clear pending tap / turn-guard / notice timers on unmount
   useEffect(() => {
@@ -934,6 +958,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     if (tool !== 'read') {
       setShowSearch(false);
       setShowSettings(false);
+      setShowBookmarkPopover(false);
       setSelectionMenu(null);
       setFloatingSelection(null);
       setLookupState(null);
@@ -941,9 +966,31 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, []);
 
+  const handleRenameBookmark = useCallback(
+    async (id: string, rawLabel: string) => {
+      const existing = bookmarks.find((bm) => bm.id === id);
+      if (!existing) return;
+      const label = normalizeBookmarkLabel(rawLabel, existing.pageNumber);
+      await db.bookmarks.update(id, { label });
+    },
+    [bookmarks],
+  );
+
+  const handleDeleteBookmark = useCallback(
+    async (id: string) => {
+      if (currentBookmark?.id === id) {
+        setShowBookmarkPopover(false);
+      }
+      await db.bookmarks.delete(id);
+    },
+    [currentBookmark],
+  );
+
   const handleToggleBookmark = useCallback(async () => {
+    setShowSearch(false);
+    setShowSettings(false);
     if (currentBookmark) {
-      await db.bookmarks.delete(currentBookmark.id);
+      setShowBookmarkPopover((prev) => !prev);
     } else {
       const targetPage = visiblePages[0];
       await db.bookmarks.put({
@@ -953,6 +1000,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         label: `Page ${targetPage}`,
         createdAt: new Date().toISOString(),
       });
+      setShowBookmarkPopover(true);
     }
   }, [currentBookmark, visiblePages, book.id]);
 
@@ -1318,6 +1366,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) {
         if (event.key === 'Escape' && showSearch) {
           setShowSearch(false);
+        } else if (event.key === 'Escape' && showBookmarkPopover) {
+          setShowBookmarkPopover(false);
         }
         return;
       }
@@ -1358,6 +1408,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           setShowSearch(false);
         } else if (showSettings) {
           setShowSettings(false);
+        } else if (showBookmarkPopover) {
+          setShowBookmarkPopover(false);
         } else if (mobileSheetTab) {
           setMobileSheetTab(null);
         } else if (activeTool !== 'read') {
@@ -1380,6 +1432,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     selectionMenu,
     showSearch,
     showSettings,
+    showBookmarkPopover,
     mobileSheetTab,
     activeTool,
     onClose,
@@ -1400,6 +1453,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       } else if (showSettings) {
         event.preventDefault();
         setShowSettings(false);
+      } else if (showBookmarkPopover) {
+        event.preventDefault();
+        setShowBookmarkPopover(false);
       } else if (mobileSheetTab) {
         event.preventDefault();
         setMobileSheetTab(null);
@@ -1416,12 +1472,23 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     };
     window.addEventListener('bookley-back', onBookleyBack);
     return () => window.removeEventListener('bookley-back', onBookleyBack);
-  }, [lookupState, selectionMenu, showSearch, showSettings, mobileSheetTab, activeTool, zoom, chromeHidden]);
+  }, [
+    lookupState,
+    selectionMenu,
+    showSearch,
+    showSettings,
+    showBookmarkPopover,
+    mobileSheetTab,
+    activeTool,
+    zoom,
+    chromeHidden,
+  ]);
 
   const handleToggleContents = () => {
     if (isMobile) {
       setShowSettings(false);
       setShowSearch(false);
+      setShowBookmarkPopover(false);
       setMobileSheetTab((prev) => (prev === 'contents' ? null : 'contents'));
       return;
     }
@@ -1436,6 +1503,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     if (isMobile) {
       setShowSettings(false);
       setShowSearch(false);
+      setShowBookmarkPopover(false);
       setMobileSheetTab((prev) => (prev === 'notes' || prev === 'bookmarks' ? null : 'notes'));
       return;
     }
@@ -1743,6 +1811,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             onClick={() => {
               const opening = !showSearch;
               setShowSettings(false);
+              setShowBookmarkPopover(false);
               if (opening) {
                 setLookupState(null);
                 setSelectionMenu(null);
@@ -1786,8 +1855,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
           <button
             type="button"
+            data-bookmark-toggle="true"
             onClick={() => void handleToggleBookmark()}
-            aria-label={currentBookmark ? 'Remove bookmark' : 'Bookmark page'}
+            aria-label={currentBookmark ? 'Edit or remove bookmark' : 'Bookmark page'}
+            aria-expanded={showBookmarkPopover}
             className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] sm:h-[36px] sm:w-[36px] ${
               currentBookmark ? 'text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
             }`}
@@ -1799,6 +1870,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             type="button"
             onClick={() => {
               setShowSearch(false);
+              setShowBookmarkPopover(false);
               setShowSettings((prev) => !prev);
             }}
             aria-label="Reading settings"
@@ -1855,6 +1927,20 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         />
       )}
 
+      {showBookmarkPopover && currentBookmark && (
+        <BookmarkPopover
+          bookmark={currentBookmark}
+          chapterTitle={findChapterTitleForPage(outline, currentBookmark.pageNumber)}
+          isMobile={isMobile}
+          onSave={(label) => {
+            void handleRenameBookmark(currentBookmark.id, label);
+            setShowBookmarkPopover(false);
+          }}
+          onRemove={() => void handleDeleteBookmark(currentBookmark.id)}
+          onClose={() => setShowBookmarkPopover(false)}
+        />
+      )}
+
       {isMobile && mobileSheetTab && (
         <ReaderMobileSheet
           outline={outline}
@@ -1866,7 +1952,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             handleScrub(pageNumber);
             setMobileSheetTab(null);
           }}
-          onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
+          onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
+          onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
           onDeleteAnnotation={(id) => void db.annotations.delete(id)}
           onExportNotes={() => void handleExportNotes()}
           onClose={() => setMobileSheetTab(null)}
@@ -2325,7 +2412,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             onResize={handleResizeNotes}
             onResetWidth={handleResetNotesWidth}
             onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
-            onDeleteBookmark={(id) => void db.bookmarks.delete(id)}
+            onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
+            onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
             onDeleteAnnotation={(id) => void db.annotations.delete(id)}
             onExportNotes={() => void handleExportNotes()}
             onClose={handleToggleNotes}
@@ -2339,6 +2427,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         !selectionMenu &&
         !showSearch &&
         !showSettings &&
+        !showBookmarkPopover &&
         !mobileSheetTab && (
         <SelectionLookupButton
           anchorRect={floatingSelection.anchorRect}
@@ -2348,6 +2437,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           onLookup={() => {
             setShowSearch(false);
             setShowSettings(false);
+            setShowBookmarkPopover(false);
             setLookupState({
               query: floatingSelection.text,
               anchorRect: floatingSelection.anchorRect,
@@ -2390,6 +2480,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           onLookup={() => {
             setShowSearch(false);
             setShowSettings(false);
+            setShowBookmarkPopover(false);
             setLookupState({
               query: selectionMenu.text,
               anchorRect: selectionMenu.anchorRect,
