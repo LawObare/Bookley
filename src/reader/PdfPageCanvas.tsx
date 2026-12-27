@@ -344,7 +344,7 @@ export function PdfPageCanvas({
         {/* Selectable transparent PDF text layer */}
         <div
           ref={textLayerRef}
-          className="textLayer"
+          className={disableTextSelection ? 'textLayer no-select' : 'textLayer'}
           onPointerDown={(e) => {
             if (activeTool !== 'read' || e.pointerType !== 'mouse' || e.button !== 0) return;
             const target = e.target;
