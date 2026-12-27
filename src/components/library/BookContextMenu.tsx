@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
   Check,
   CheckCircle,
@@ -24,6 +26,8 @@ interface BookContextMenuProps {
   onMoveToCategory: (book: BookRecord, categoryId: string | null) => void;
   onExportNotes: (book: BookRecord) => void;
   onDelete: (book: BookRecord) => void;
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
   surfaceClassName?: string;
 }
 
@@ -39,6 +43,8 @@ export function BookContextMenu({
   onMoveToCategory,
   onExportNotes,
   onDelete,
+  onMoveLeft,
+  onMoveRight,
   surfaceClassName = '',
 }: BookContextMenuProps) {
   const [open, setOpen] = useState(false);
@@ -130,7 +136,7 @@ export function BookContextMenu({
               width: MENU_WIDTH,
               visibility: coords ? 'visible' : 'hidden',
             }}
-            className="z-[60] rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-1.5 shadow-[var(--shadow-soft)]"
+            className="z-[60] max-h-[min(70dvh,420px)] overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-1.5 shadow-[var(--shadow-soft)]"
           >
             <button
               type="button"
@@ -197,6 +203,40 @@ export function BookContextMenu({
                 <CheckCircle size={16} aria-hidden="true" />
                 <span>Mark as Finished</span>
               </button>
+            )}
+
+            {(onMoveLeft || onMoveRight) && (
+              <>
+                <div className="my-1 h-[1px] bg-[var(--border)]" />
+                <div className="grid grid-cols-2 gap-1 px-1 py-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!onMoveLeft}
+                    onClick={() => {
+                      setOpen(false);
+                      onMoveLeft?.();
+                    }}
+                    className="flex items-center justify-center gap-1 rounded-[6px] px-2 py-1.5 text-[12.5px] font-medium text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-35"
+                  >
+                    <ArrowLeft size={13} aria-hidden="true" />
+                    <span>Left</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!onMoveRight}
+                    onClick={() => {
+                      setOpen(false);
+                      onMoveRight?.();
+                    }}
+                    className="flex items-center justify-center gap-1 rounded-[6px] px-2 py-1.5 text-[12.5px] font-medium text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-35"
+                  >
+                    <span>Right</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </>
             )}
 
             {categories.length > 0 && (
