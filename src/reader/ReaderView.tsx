@@ -67,6 +67,7 @@ import {
   NOTES_MIN_WIDTH,
 } from './outlineUtils';
 import { extractOutline, openPdfDocument, type PdfOutlineItem } from './pdfEngine';
+import { preRenderPageToBitmapCache, sharedPageBitmapCache } from './pageBitmapCache';
 import { PdfPageCanvas, renderPdfPageToCanvas } from './PdfPageCanvas';
 import { extractBookPageTexts, findTextMatchesInPages } from './pdfSearch';
 import {
@@ -142,6 +143,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [outline, setOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(1);
+  const [isPageTurning, setIsPageTurning] = useState(false);
   const [activeTool, setActiveTool] = useState<ReaderTool>('read');
   const [markupSubtool, setMarkupSubtool] = useState<MarkupSubtool>('strike');
   const [activeInkColor, setActiveInkColor] = useState<string>(FOUNTAIN_INKS[0].color);
@@ -231,6 +233,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   } | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const turnGuardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingZoomAnchorRef = useRef<{
     u: number;
@@ -351,12 +354,30 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [isMobile, activeTool, zoom, showSearch, showSettings, mobileSheetTab, lookupState]);
 
-  // Clear pending tap / notice timers on unmount
+  // Clear pending tap / turn-guard / notice timers on unmount
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current !== null) clearTimeout(singleTapTimerRef.current);
+      if (turnGuardTimerRef.current !== null) clearTimeout(turnGuardTimerRef.current);
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
     };
+  }, []);
+
+  const handleTurnStart = useCallback(() => {
+    setIsPageTurning(true);
+    if (turnGuardTimerRef.current !== null) clearTimeout(turnGuardTimerRef.current);
+    turnGuardTimerRef.current = setTimeout(() => {
+      turnGuardTimerRef.current = null;
+      setIsPageTurning(false);
+    }, 900);
+  }, []);
+
+  const handleTurnEnd = useCallback(() => {
+    if (turnGuardTimerRef.current !== null) {
+      clearTimeout(turnGuardTimerRef.current);
+      turnGuardTimerRef.current = null;
+    }
+    setIsPageTurning(false);
   }, []);
 
   // Observe reader stage size while ignoring Android soft-keyboard height shrinks
@@ -396,6 +417,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     let destroyFn: (() => Promise<void>) | null = null;
     pageCacheRef.current.clear();
     textureCacheRef.current.clear();
+    sharedPageBitmapCache.clear();
     setLoadError(null);
 
     const load = async () => {
@@ -444,6 +466,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       active = false;
       pageCacheRef.current.clear();
       textureCacheRef.current.clear();
+      sharedPageBitmapCache.clear();
       if (destroyFn) void destroyFn();
     };
   }, [book.id, book.storageKind, sessionPassword]);
@@ -453,7 +476,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     textureCacheRef.current.clear();
   }, [theme, darkPaperMode, effectiveLayout]);
 
-  // Pre-warm neighboring pages in the LRU cache for smooth turning (smaller radius on mobile)
+  // Pre-warm neighboring pages (PDFProxy LRU + bounded bitmap snapshots) so fast flips stay at 60fps
   useEffect(() => {
     if (!pdfDoc) return;
     const neighbors = getPrefetchWindow(visiblePages, pageCount, isMobile ? 1 : 2);
@@ -465,7 +488,49 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           .catch(() => {});
       }
     }
-  }, [pdfDoc, visiblePages, pageCount, isMobile]);
+    if (isPageTurning || zoom > 1 || stageSize.width < 10 || stageSize.height < 10) return;
+
+    let cancelled = false;
+    const targetW = isMobile
+      ? Math.max(180, stageSize.width - 12)
+      : Math.max(180, stageSize.width / (effectiveLayout === 'spread' ? 2 : 1));
+    const targetH = isMobile
+      ? Math.max(220, stageSize.height - 160)
+      : Math.max(240, stageSize.height);
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        // Prioritize next page first, then previous, then outer spread neighbors
+        const ordered = [...neighbors].sort((a, b) => {
+          const aForward = a > visiblePages[visiblePages.length - 1] ? 0 : 1;
+          const bForward = b > visiblePages[visiblePages.length - 1] ? 0 : 1;
+          if (aForward !== bForward) return aForward - bForward;
+          return Math.abs(a - currentPage) - Math.abs(b - currentPage);
+        });
+        for (const p of ordered) {
+          if (cancelled) return;
+          await preRenderPageToBitmapCache(pdfDoc, book.id, p, targetW, targetH, isMobile);
+        }
+      })();
+    }, 140);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    pdfDoc,
+    book.id,
+    visiblePages,
+    currentPage,
+    pageCount,
+    isMobile,
+    isPageTurning,
+    zoom,
+    stageSize.width,
+    stageSize.height,
+    effectiveLayout,
+  ]);
 
   // Lazily extract PDF text the first time the user opens Ctrl+F search
   useEffect(() => {
@@ -972,9 +1037,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         const rectTopNorm = (rect.top - cRect.top) / cRect.height;
         const rectBotNorm = (rect.bottom - cRect.top) / cRect.height;
         const y =
-          rectTopNorm >= 0.075
-            ? Math.max(0.01, rectTopNorm - 0.048)
-            : Math.min(0.92, rectBotNorm + 0.026);
+          rectTopNorm >= 0.095
+            ? Math.max(0.01, rectTopNorm - 0.068)
+            : Math.min(0.92, rectBotNorm + 0.028);
         noteAnchor = {
           x: Math.max(0.02, Math.min(0.84, (rect.left - cRect.left) / cRect.width)),
           y,
@@ -1464,6 +1529,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           darkPaperMode={darkPaperMode}
           isCompact={isMobile}
           disableTextSelection={isMobile && (activeTool === 'highlight' || activeTool === 'markup')}
+          deferDetailRender={isPageTurning}
           isBookmarked={isBookmarked}
           annotations={pageAnnotations}
           activeTool={activeTool}
@@ -1497,6 +1563,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       handleDeleteAnnotation,
       handleApplyPageAnnotations,
       isMobile,
+      isPageTurning,
     ],
   );
 
@@ -2021,6 +2088,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                     persistPage(nextPdf);
                   }
                 }}
+                onTurnStart={handleTurnStart}
+                onTurn={handleTurnEnd}
                 renderPage={renderGrabfoldPage}
                 foldRenderer={foldRenderer}
                 sound={soundRef.current}
@@ -2029,7 +2098,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 flick={activeTool === 'read'}
                 grabBlock={false}
                 thickness={4}
-                duration={420}
+                duration={480}
                 dragThreshold={12}
                 gutter={0.28}
                 shadow={0.38}
@@ -2104,6 +2173,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                     persistPage(nextPdf);
                   }
                 }}
+                onTurnStart={handleTurnStart}
+                onTurn={handleTurnEnd}
                 renderPage={renderGrabfoldPage}
                 foldRenderer={foldRenderer}
                 sound={soundRef.current}
