@@ -25,14 +25,17 @@ export function useLibrary() {
     [] as ShelfCategoryRecord[],
   );
 
-  const importFiles = useCallback(async (files: FileList | File[], password?: string) => {
-    const list = Array.from(files);
-    const results: IngestPdfResult[] = [];
-    for (const file of list) {
-      results.push(await ingestPdfFile(file, password));
-    }
-    return results;
-  }, []);
+  const importFiles = useCallback(
+    async (files: FileList | File[], password?: string, categoryId?: string | null) => {
+      const list = Array.from(files);
+      const results: IngestPdfResult[] = [];
+      for (const file of list) {
+        results.push(await ingestPdfFile(file, password, categoryId));
+      }
+      return results;
+    },
+    [],
+  );
 
   const renameBook = useCallback(async (id: string, title: string, author: string) => {
     await db.books.update(id, { title: title.trim(), author: author.trim() });
