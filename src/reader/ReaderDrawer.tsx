@@ -730,18 +730,19 @@ function NotesBody({
                             </div>
                           </button>
 
-                          {/* Quiet page ref that swaps cleanly to Trash on hover (zero width shift) */}
-                          <div className="relative flex w-[36px] shrink-0 items-center justify-end pt-[2px]">
-                            <span className="text-[11px] tabular-nums text-[var(--ink-muted)] transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                          {/* Page ref + always-visible delete on mobile; hover-swap on desktop */}
+                          <div className="relative flex shrink-0 items-center justify-end gap-1 pt-[1px] md:w-[36px] md:gap-0 md:pt-[2px]">
+                            <span className="text-[11px] tabular-nums text-[var(--ink-muted)] transition-opacity md:group-hover:opacity-0 md:group-focus-within:opacity-0">
                               p. {ann.pageNumber}
                             </span>
                             <button
                               type="button"
                               onClick={() => onDeleteAnnotation(ann.id)}
                               aria-label={`Delete note on page ${ann.pageNumber}`}
-                              className="absolute inset-y-0 right-0 inline-flex h-[22px] w-[22px] items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                              className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[5px] text-[var(--ink-muted)] transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] focus-visible:opacity-100 md:absolute md:inset-y-0 md:right-0 md:h-[22px] md:w-[22px] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                             >
-                              <Trash size={13} />
+                              <Trash size={14} className="md:hidden" />
+                              <Trash size={13} className="hidden md:block" />
                             </button>
                           </div>
                         </li>
@@ -832,7 +833,7 @@ function BookmarksBody({
                 type="button"
                 onClick={() => onDeleteBookmark(bm.id)}
                 aria-label={`Remove bookmark on page ${bm.pageNumber}`}
-                className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-0 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] group-hover:opacity-100 focus-visible:opacity-100"
+                className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-100 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] focus-visible:opacity-100 md:h-[26px] md:w-[26px] md:opacity-0 md:group-hover:opacity-100"
               >
                 <Trash size={14} />
               </button>
@@ -998,7 +999,7 @@ export function ReaderMobileSheet({
       <aside
         role="dialog"
         aria-label="Contents, notes and bookmarks"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-[64vh] flex-col rounded-t-[14px] border-t border-[var(--border)] bg-[var(--paper)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-[66dvh] flex-col rounded-t-[14px] border-t border-[var(--border)] bg-[var(--paper)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)] md:hidden"
       >
         <div className="flex justify-center pt-2">
           <span className="h-[4px] w-[38px] rounded-full bg-[var(--border-strong)]" />
@@ -1067,7 +1068,7 @@ export function ReaderMobileSheet({
           />
         )}
 
-        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] px-4 py-2.5">
+        <div className="safe-pb flex shrink-0 items-center justify-between border-t border-[var(--border)] px-4 pt-2.5 pb-2.5">
           <span className="text-[12px] text-[var(--ink-muted)]">
             {annotations.length} {annotations.length === 1 ? 'note' : 'notes'} ·{' '}
             {bookmarks.length} {bookmarks.length === 1 ? 'bookmark' : 'bookmarks'}
