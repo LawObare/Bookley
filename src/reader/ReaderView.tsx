@@ -1600,9 +1600,44 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           >
             <ListBullets size={19} />
           </button>
-          <h1 className="font-display truncate pl-0.5 text-[14.5px] font-semibold text-[var(--ink)] sm:text-[16px]">
-            {book.title}
-          </h1>
+          {isMobile && zoom > 1 && pdfDoc && !loadError && !passwordNeeded ? (
+            <div
+              role="group"
+              aria-label="Zoom controls"
+              className="ml-0.5 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--canvas)] px-1 py-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => commitZoomAtPoint(zoom - 0.25)}
+                disabled={zoom <= 1}
+                aria-label="Zoom out"
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink-secondary)] active:bg-[var(--desk)] disabled:opacity-35"
+              >
+                <MagnifyingGlassMinus size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => commitZoomAtPoint(1)}
+                title="Reset zoom"
+                className="min-w-[40px] px-0.5 text-center text-[11.5px] font-semibold tabular-nums text-[var(--ink)] active:text-[var(--primary)]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => commitZoomAtPoint(zoom + 0.25)}
+                disabled={zoom >= MAX_READER_ZOOM}
+                aria-label="Zoom in"
+                className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink-secondary)] active:bg-[var(--desk)] disabled:opacity-35"
+              >
+                <MagnifyingGlassPlus size={14} />
+              </button>
+            </div>
+          ) : (
+            <h1 className="font-display truncate pl-0.5 text-[14.5px] font-semibold text-[var(--ink)] sm:text-[16px]">
+              {book.title}
+            </h1>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -1788,81 +1823,41 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         )}
 
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Compact floating zoom / navigation pill while zoomed in */}
-          {zoom > 1 &&
-            pdfDoc &&
-            !loadError &&
-            !passwordNeeded &&
-            (isMobile ? (
-              !showSettings &&
-              !showSearch && (
-                <div
-                  role="group"
-                  aria-label="Zoom controls"
-                  className="fixed top-[calc(58px+env(safe-area-inset-top,0px))] left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => commitZoomAtPoint(zoom - 0.25)}
-                    disabled={zoom <= 1}
-                    aria-label="Zoom out"
-                    className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
-                  >
-                    <MagnifyingGlassMinus size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => commitZoomAtPoint(1)}
-                    title="Reset zoom"
-                    className="min-w-[48px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
-                  >
-                    {Math.round(zoom * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => commitZoomAtPoint(zoom + 0.25)}
-                    disabled={zoom >= MAX_READER_ZOOM}
-                    aria-label="Zoom in"
-                    className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
-                  >
-                    <MagnifyingGlassPlus size={15} />
-                  </button>
-                </div>
-              )
-            ) : (
-              <div
-                role="group"
-                aria-label="Zoomed page controls"
-                className="absolute top-2.5 right-3 z-30 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
+          {/* Compact floating navigation & reset pill while zoomed in (desktop only; mobile uses header) */}
+          {!isMobile && zoom > 1 && pdfDoc && !loadError && !passwordNeeded && (
+            <div
+              role="group"
+              aria-label="Zoomed page controls"
+              className="absolute top-2.5 right-3 z-30 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
+            >
+              <button
+                type="button"
+                onClick={handlePrev}
+                disabled={visiblePages[0] <= 1}
+                aria-label="Previous page"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
               >
-                <button
-                  type="button"
-                  onClick={handlePrev}
-                  disabled={visiblePages[0] <= 1}
-                  aria-label="Previous page"
-                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
-                >
-                  <CaretLeft size={16} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => commitZoomAtPoint(1)}
-                  title="Reset zoom"
-                  className="min-w-[46px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  disabled={visiblePages[visiblePages.length - 1] >= pageCount}
-                  aria-label="Next page"
-                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
-                >
-                  <CaretRight size={16} />
-                </button>
-              </div>
-            ))}
+                <CaretLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => commitZoomAtPoint(1)}
+                title="Reset zoom"
+                className="min-w-[46px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                disabled={visiblePages[visiblePages.length - 1] >= pageCount}
+                aria-label="Next page"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+              >
+                <CaretRight size={16} />
+              </button>
+            </div>
+          )}
 
           {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
           <main
@@ -1935,6 +1930,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           if (showSettings) setShowSettings(false);
         }}
         onContextMenu={(e) => {
+          if (isMobile) {
+            e.preventDefault();
+            return;
+          }
           if (activeTool !== 'read') return;
           const payload = readPageSelection();
           if (!payload) return;
@@ -2275,7 +2274,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           text={floatingSelection.text}
           isMobile={isMobile}
           chromeHidden={chromeHidden}
-          isZoomed={zoom > 1}
           onLookup={() => {
             setShowSearch(false);
             setShowSettings(false);
@@ -2289,6 +2287,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             });
             setFloatingSelection(null);
             window.getSelection()?.removeAllRanges();
+          }}
+          onCopy={() => {
+            void navigator.clipboard?.writeText(floatingSelection.text).catch(() => {});
+            window.getSelection()?.removeAllRanges();
+            setFloatingSelection(null);
+            showReaderNotice('Copied to clipboard.');
           }}
         />
       )}
