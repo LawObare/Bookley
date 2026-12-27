@@ -45,7 +45,11 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import { BookCover } from './BookCover';
 import { getBookProgressPercent } from './colorUtils';
 import { CoverGrid } from './CoverGrid';
-import { isShelfDecorId, MAX_DECOR_PER_SHELF } from './ShelfDecor';
+import {
+  isShelfDecorId,
+  MAX_DECOR_PER_SHELF,
+  pickDefaultDecorX,
+} from './ShelfDecor';
 import { ShelfCustomizeModal } from './ShelfCustomizeModal';
 import { StandingBookshelf } from './StandingBookshelf';
 
@@ -433,15 +437,29 @@ export function LibraryView({
     if (shelfKey === 'default' || shelfKey === 'general') {
       const decor = shelfStyle.defaultDecor;
       const existing = shelfStyle.defaultDecorPlacements;
-      if (existing && existing.length === decor.length) return [...existing];
-      return decor.map((id, idx) => ({ id, slot: existing?.[idx]?.slot ?? 999 }));
+      if (existing && existing.length === decor.length) {
+        return existing.map((p) => ({ ...p }));
+      }
+      return decor.map((id, idx) => ({
+        id,
+        slot: existing?.[idx]?.slot ?? 999,
+        ...(existing?.[idx]?.x !== undefined ? { x: existing[idx].x } : {}),
+        ...(existing?.[idx]?.tier !== undefined ? { tier: existing[idx].tier } : {}),
+      }));
     }
     const cat = categories.find((c) => c.id === shelfKey);
     if (!cat) return [];
     if (cat.decorPlacements && cat.decorPlacements.length === cat.decor.length) {
-      return [...cat.decorPlacements];
+      return cat.decorPlacements.map((p) => ({ ...p }));
     }
-    return cat.decor.map((id, idx) => ({ id, slot: cat.decorPlacements?.[idx]?.slot ?? 999 }));
+    return cat.decor.map((id, idx) => ({
+      id,
+      slot: cat.decorPlacements?.[idx]?.slot ?? 999,
+      ...(cat.decorPlacements?.[idx]?.x !== undefined ? { x: cat.decorPlacements[idx].x } : {}),
+      ...(cat.decorPlacements?.[idx]?.tier !== undefined
+        ? { tier: cat.decorPlacements[idx].tier }
+        : {}),
+    }));
   };
 
   const savePlacementsForShelf = (shelfKey: string, next: ShelfDecorPlacement[]) => {
@@ -458,15 +476,22 @@ export function LibraryView({
     fromShelfKey: string,
     decorIndex: number,
     toShelfKey: string,
-    slot: number,
+    target: { slot: number; x?: number; tier?: number },
   ) => {
     const sourcePlacements = getPlacementsForShelf(fromShelfKey);
     const moved = sourcePlacements[decorIndex];
     if (!moved) return;
 
+    const nextItem: ShelfDecorPlacement = {
+      id: moved.id,
+      slot: target.slot,
+      ...(target.x !== undefined ? { x: target.x } : {}),
+      ...(target.tier !== undefined ? { tier: target.tier } : {}),
+    };
+
     if (fromShelfKey === toShelfKey) {
       const updated = sourcePlacements.map((item, idx) =>
-        idx === decorIndex ? { ...item, slot } : item,
+        idx === decorIndex ? nextItem : item,
       );
       savePlacementsForShelf(fromShelfKey, updated);
       return;
@@ -474,7 +499,7 @@ export function LibraryView({
 
     const nextSource = sourcePlacements.filter((_, idx) => idx !== decorIndex);
     const destPlacements = getPlacementsForShelf(toShelfKey);
-    const nextDest = [...destPlacements, { id: moved.id, slot }].slice(-MAX_DECOR_PER_SHELF);
+    const nextDest = [...destPlacements, nextItem].slice(-MAX_DECOR_PER_SHELF);
     savePlacementsForShelf(fromShelfKey, nextSource);
     savePlacementsForShelf(toShelfKey, nextDest);
   };
@@ -496,10 +521,19 @@ export function LibraryView({
     const currentPlacements = customizingTarget.category
       ? getPlacementsForShelf(customizingTarget.category.id)
       : getPlacementsForShelf('default');
-    const nextPlacements: ShelfDecorPlacement[] = decor.map((id) => {
+    const nextPlacements: ShelfDecorPlacement[] = [];
+    for (const id of decor) {
       const match = currentPlacements.find((p) => p.id === id);
-      return { id, slot: match?.slot ?? 999 };
-    });
+      if (match) {
+        nextPlacements.push({ ...match });
+      } else {
+        nextPlacements.push({
+          id,
+          slot: 999,
+          x: pickDefaultDecorX(nextPlacements),
+        });
+      }
+    }
 
     if (customizingTarget.category) {
       void onUpdateCategoryDecor(customizingTarget.category.id, decor, nextPlacements);
