@@ -3,7 +3,11 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { AnnotationRecord, DarkPaperMode } from '@/db/schema';
 import type { MarkupSubtool, ReaderTool } from './annotationUtils';
 import { PageAnnotationLayer } from './PageAnnotationLayer';
-import { computeOptimalCanvasDpr, getDarkPaperFilter } from './readerUtils';
+import {
+  computeOptimalCanvasDpr,
+  computePageDisplaySize,
+  getDarkPaperFilter,
+} from './readerUtils';
 
 /**
  * Renders a PDF page onto an offscreen canvas at crisp resolution for WebGL curl textures.
@@ -55,6 +59,7 @@ interface PdfPageCanvasProps {
   maxWidth?: number;
   maxHeight?: number;
   fillContainer?: boolean;
+  fallbackRatio?: number;
   zoom?: number;
   isDark: boolean;
   darkPaperMode: DarkPaperMode;
@@ -81,6 +86,7 @@ export function PdfPageCanvas({
   maxWidth = 600,
   maxHeight = 800,
   fillContainer = false,
+  fallbackRatio,
   zoom = 1,
   isDark,
   darkPaperMode,
@@ -271,16 +277,10 @@ export function PdfPageCanvas({
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
 
-  // Compute CSS dimensions synchronously on zoom/resize commit for atomic focal scroll anchoring
-  let displayDimensions = dimensions;
-  if (baseSize && targetW >= 10 && targetH >= 10) {
-    const fitScale = Math.min(targetW / baseSize.width, targetH / baseSize.height);
-    const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
-    displayDimensions = {
-      width: Math.floor(baseSize.width * cssScale),
-      height: Math.floor(baseSize.height * cssScale),
-    };
-  }
+  // Compute CSS dimensions synchronously on zoom/resize commit (using fallbackRatio on frame 1)
+  const displayDimensions =
+    computePageDisplaySize(baseSize, fallbackRatio, targetW, targetH, zoom, fillContainer) ??
+    dimensions;
 
   const gutterStyle: CSSProperties =
     side === 'left'
