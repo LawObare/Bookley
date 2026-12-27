@@ -84,6 +84,27 @@ export function formatPageRange(visiblePages: number[], pageCount: number): stri
   return `${visiblePages[0]}–${visiblePages[visiblePages.length - 1]} / ${pageCount}`;
 }
 
+/**
+ * Returns true on phones in portrait OR landscape so rotating a phone keeps single-page layout
+ * instead of collapsing into a tiny desktop two-page spread.
+ */
+export function isCompactViewport(width: number, height: number): boolean {
+  return width < 768 || (height < 520 && width < 1024);
+}
+
+/** Caps offscreen PDF canvas resolution on compact/high-DPR mobile screens to prevent OOM. */
+export function computeOptimalCanvasDpr(
+  devicePixelRatio: number,
+  zoom: number,
+  isCompact: boolean,
+): number {
+  const dpr = Math.max(1, devicePixelRatio || 1);
+  if (isCompact) {
+    return zoom > 1.5 ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+  }
+  return zoom > 1.75 ? Math.min(dpr, 2) : Math.min(dpr, 2.5);
+}
+
 export class LruCache<K, V> {
   private readonly map = new Map<K, V>();
   private readonly maxSize: number;
