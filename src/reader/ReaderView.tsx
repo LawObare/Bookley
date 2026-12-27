@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { GrabfoldBook, type GrabfoldBookHandle, type PageRef } from 'grabfold/react';
 import { createPageTurnSound, type PageTurnSound } from 'grabfold/sound';
@@ -52,6 +52,14 @@ import {
   pdfPageToGrabfoldPosition,
 } from './grabfoldAdapter';
 import {
+  applyPinchRubberBand,
+  applySwipeEdgeResistance,
+  clampZoom,
+  computeZoomAnchorScroll,
+  MAX_READER_ZOOM,
+  shouldCommitPageSwipe,
+} from './mobileGestureUtils';
+import {
   clampSidebarWidth,
   CONTENTS_DEFAULT_WIDTH,
   CONTENTS_MAX_WIDTH,
@@ -83,7 +91,6 @@ import {
   LruCache,
 } from './readerUtils';
 import {
-  SelectionApplyButton,
   SelectionContextMenu,
   SelectionLookupButton,
   SelectionLookupPopover,
@@ -214,6 +221,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   >(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const mobilePageTransformRef = useRef<HTMLDivElement>(null);
   const bookHandleRef = useRef<GrabfoldBookHandle>(null);
   const soundRef = useRef<PageTurnSound | null>(null);
   const panStateRef = useRef<{
@@ -223,14 +231,27 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     scrollLeft: number;
     scrollTop: number;
   } | null>(null);
-  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
-  const tapStartRef = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipeAnimatingRef = useRef(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingZoomAnchorRef = useRef<{
+    u: number;
+    v: number;
+    targetScreenX: number;
+    targetScreenY: number;
+  } | null>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const activeToolRef = useRef(activeTool);
+  activeToolRef.current = activeTool;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const pageCountRef = useRef(pageCount);
+  pageCountRef.current = pageCount;
+  const chromeHiddenRef = useRef(chromeHidden);
+  chromeHiddenRef.current = chromeHidden;
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
@@ -327,23 +348,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [isMobile, activeTool, zoom, showSearch, showSettings, mobileSheetTab, lookupState]);
 
-  // Prevent native browser pinch-zoom inside the stage so our custom pinch handler runs smoothly
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length >= 2) {
-        e.preventDefault();
-      }
-    };
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    return () => el.removeEventListener('touchmove', onTouchMove);
-  }, []);
-
-  // Clear pending tap / notice timers on unmount
+  // Clear pending tap / swipe / notice timers on unmount
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current !== null) clearTimeout(singleTapTimerRef.current);
+      if (swipeAnimTimerRef.current !== null) clearTimeout(swipeAnimTimerRef.current);
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
     };
   }, []);
@@ -465,12 +474,95 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     setActiveMatchIndex(0);
   }, [searchQuery]);
 
-  // Reset scroll to the top of the page when changing pages while zoomed in
+  // Reset scroll to the top-left of the page ONLY when changing pages while zoomed in
   useEffect(() => {
-    if (zoom > 1 && stageRef.current) {
+    if (stageRef.current && zoomRef.current > 1) {
       stageRef.current.scrollTop = 0;
+      stageRef.current.scrollLeft = 0;
     }
-  }, [currentPage, zoom]);
+  }, [currentPage]);
+
+  // Clear live pinch transforms and atomically pin the focal point after zoom commits
+  useLayoutEffect(() => {
+    const wrap = mobilePageTransformRef.current;
+    if (wrap) {
+      wrap.style.transform = '';
+      wrap.style.transformOrigin = '';
+      wrap.style.transition = '';
+      wrap.style.willChange = '';
+    }
+    const stage = stageRef.current;
+    if (!stage) {
+      pendingZoomAnchorRef.current = null;
+      return;
+    }
+    if (zoom <= 1) {
+      stage.scrollLeft = 0;
+      stage.scrollTop = 0;
+      pendingZoomAnchorRef.current = null;
+      return;
+    }
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const pageEl = stage.querySelector('[data-page-canvas]') ?? wrap;
+    if (!pageEl) return;
+    const stageRect = stage.getBoundingClientRect();
+    const pageRect = pageEl.getBoundingClientRect();
+    const newOriginX = pageRect.left - stageRect.left + stage.scrollLeft;
+    const newOriginY = pageRect.top - stageRect.top + stage.scrollTop;
+    const { scrollLeft, scrollTop } = computeZoomAnchorScroll({
+      u: anchor.u,
+      v: anchor.v,
+      newOriginX,
+      newOriginY,
+      newWidth: pageRect.width,
+      newHeight: pageRect.height,
+      targetScreenX: anchor.targetScreenX,
+      targetScreenY: anchor.targetScreenY,
+    });
+    stage.scrollLeft = scrollLeft;
+    stage.scrollTop = scrollTop;
+  }, [zoom]);
+
+  const commitZoomAtPoint = useCallback(
+    (
+      nextZoom: number,
+      focalClientX?: number,
+      focalClientY?: number,
+      panDeltaX = 0,
+      panDeltaY = 0,
+    ) => {
+      const clamped = clampZoom(nextZoom);
+      if (clamped <= 1) {
+        pendingZoomAnchorRef.current = null;
+        setZoom(1);
+        return;
+      }
+      if (clamped === zoomRef.current) {
+        pendingZoomAnchorRef.current = null;
+        return;
+      }
+      const stage = stageRef.current;
+      const pageEl = stage?.querySelector('[data-page-canvas]') ?? mobilePageTransformRef.current;
+      if (stage && pageEl) {
+        const stageRect = stage.getBoundingClientRect();
+        const pageRect = pageEl.getBoundingClientRect();
+        const fx = focalClientX ?? stageRect.left + stageRect.width / 2;
+        const fy = focalClientY ?? stageRect.top + stageRect.height / 2;
+        const u = (fx - pageRect.left) / Math.max(1, pageRect.width);
+        const v = (fy - pageRect.top) / Math.max(1, pageRect.height);
+        pendingZoomAnchorRef.current = {
+          u,
+          v,
+          targetScreenX: fx - stageRect.left + panDeltaX,
+          targetScreenY: fy - stageRect.top + panDeltaY,
+        };
+      }
+      setZoom(clamped);
+    },
+    [],
+  );
 
   // Persist reading progress quietly in Dexie
   const persistPage = useCallback(
@@ -485,34 +577,409 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [book.id, pageCount],
   );
 
+  const mobileTurnPage = useCallback(
+    (direction: 'next' | 'prev', source: 'drag' | 'api') => {
+      const current = currentPageRef.current;
+      const total = pageCountRef.current;
+      const target =
+        direction === 'next'
+          ? getNextPage(current, total, 'single')
+          : getPrevPage(current, total, 'single');
+      const wrap = mobilePageTransformRef.current;
+      if (target === current) {
+        if (wrap) {
+          wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+          wrap.style.transform = 'translate3d(0, 0, 0)';
+        }
+        return;
+      }
+      if (swipeAnimatingRef.current) return;
+      soundRef.current?.play({
+        direction,
+        from: current,
+        to: target,
+        duration: 200,
+        jump: false,
+        hard: false,
+        source,
+      });
+      if (zoomRef.current > 1 || !wrap) {
+        persistPage(target);
+        return;
+      }
+      swipeAnimatingRef.current = true;
+      wrap.style.transition =
+        'transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease-out';
+      wrap.style.transform = `translate3d(${direction === 'next' ? '-100%' : '100%'}, 0, 0)`;
+      wrap.style.opacity = '0.35';
+      if (swipeAnimTimerRef.current !== null) clearTimeout(swipeAnimTimerRef.current);
+      swipeAnimTimerRef.current = setTimeout(() => {
+        persistPage(target);
+        const el = mobilePageTransformRef.current;
+        if (!el) {
+          swipeAnimatingRef.current = false;
+          swipeAnimTimerRef.current = null;
+          return;
+        }
+        el.style.transition = 'none';
+        el.style.transform = `translate3d(${direction === 'next' ? '26px' : '-26px'}, 0, 0)`;
+        el.style.opacity = '0.6';
+        requestAnimationFrame(() => {
+          const el2 = mobilePageTransformRef.current;
+          if (!el2) {
+            swipeAnimatingRef.current = false;
+            return;
+          }
+          el2.style.transition =
+            'transform 175ms cubic-bezier(0.22, 1, 0.36, 1), opacity 175ms ease-out';
+          el2.style.transform = 'translate3d(0, 0, 0)';
+          el2.style.opacity = '1';
+          swipeAnimTimerRef.current = setTimeout(() => {
+            const el3 = mobilePageTransformRef.current;
+            if (el3) {
+              el3.style.transition = '';
+              el3.style.transform = '';
+              el3.style.opacity = '';
+            }
+            swipeAnimatingRef.current = false;
+            swipeAnimTimerRef.current = null;
+          }, 190);
+        });
+      }, 145);
+    },
+    [persistPage],
+  );
+
+  // Unified native touch handler on mobile: 60fps GPU pinch-zoom (any tool) + smooth swipe & taps
+  useEffect(() => {
+    if (!isMobile) return;
+    const el = stageRef.current;
+    if (!el) return;
+
+    let pinch: {
+      startDist: number;
+      startMidX: number;
+      startMidY: number;
+      startZoom: number;
+      startScrollLeft: number;
+      startScrollTop: number;
+      originInPageX: number;
+      originInPageY: number;
+      pageRectAtStart: DOMRect;
+      liveRatio: number;
+      tx: number;
+      ty: number;
+    } | null = null;
+
+    let swipe: {
+      startX: number;
+      startY: number;
+      startTime: number;
+      lastDx: number;
+      horizontalLocked: boolean;
+      hadSelectionOnStart: boolean;
+    } | null = null;
+
+    let justPinchedUntil = 0;
+
+    const isControlTarget = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(target.closest('[role="dialog"], [data-note-editor], button, input, textarea, select, a'));
+
+    const isNoteTarget = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('[data-note-id]'));
+
+    const beginPinch = (touches: TouchList) => {
+      const t0 = touches[0];
+      const t1 = touches[1];
+      const startDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      if (startDist < 8) return;
+      const startMidX = (t0.clientX + t1.clientX) / 2;
+      const startMidY = (t0.clientY + t1.clientY) / 2;
+      const pageEl = el.querySelector('[data-page-canvas]') ?? mobilePageTransformRef.current;
+      const pageRectAtStart = pageEl ? pageEl.getBoundingClientRect() : el.getBoundingClientRect();
+      const wrapRect = mobilePageTransformRef.current?.getBoundingClientRect() ?? pageRectAtStart;
+
+      pinch = {
+        startDist,
+        startMidX,
+        startMidY,
+        startZoom: zoomRef.current,
+        startScrollLeft: el.scrollLeft,
+        startScrollTop: el.scrollTop,
+        originInPageX: startMidX - wrapRect.left,
+        originInPageY: startMidY - wrapRect.top,
+        pageRectAtStart,
+        liveRatio: 1,
+        tx: 0,
+        ty: 0,
+      };
+      if (swipe?.horizontalLocked && mobilePageTransformRef.current) {
+        mobilePageTransformRef.current.style.transition = '';
+        mobilePageTransformRef.current.style.transform = '';
+      }
+      swipe = null;
+      if (singleTapTimerRef.current !== null) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+    };
+
+    const finishPinch = (p: NonNullable<typeof pinch>) => {
+      justPinchedUntil = Date.now() + 180;
+      const wrap = mobilePageTransformRef.current;
+      const finalZoom = clampZoom(p.startZoom * p.liveRatio);
+      if (finalZoom === p.startZoom) {
+        if (wrap) {
+          wrap.style.transition = '';
+          wrap.style.transform = '';
+          wrap.style.transformOrigin = '';
+          wrap.style.willChange = '';
+        }
+        if (p.startZoom > 1) {
+          el.scrollLeft = Math.max(0, p.startScrollLeft - p.tx);
+          el.scrollTop = Math.max(0, p.startScrollTop - p.ty);
+        }
+        return;
+      }
+      if (finalZoom <= 1) {
+        pendingZoomAnchorRef.current = null;
+        setZoom(1);
+        return;
+      }
+      const stageRect = el.getBoundingClientRect();
+      const u = (p.startMidX - p.pageRectAtStart.left) / Math.max(1, p.pageRectAtStart.width);
+      const v = (p.startMidY - p.pageRectAtStart.top) / Math.max(1, p.pageRectAtStart.height);
+      pendingZoomAnchorRef.current = {
+        u,
+        v,
+        targetScreenX: p.startMidX - stageRect.left + p.tx,
+        targetScreenY: p.startMidY - stageRect.top + p.ty,
+      };
+      setZoom(finalZoom);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isControlTarget(e.target)) return;
+      if (e.touches.length >= 2) {
+        beginPinch(e.touches);
+        return;
+      }
+      if (e.touches.length === 1) {
+        if (Date.now() < justPinchedUntil) return;
+        if (activeToolRef.current !== 'read' || isNoteTarget(e.target)) return;
+        const t = e.touches[0];
+        const sel = window.getSelection();
+        swipe = {
+          startX: t.clientX,
+          startY: t.clientY,
+          startTime: Date.now(),
+          lastDx: 0,
+          horizontalLocked: false,
+          hadSelectionOnStart: Boolean(sel && !sel.isCollapsed),
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        if (!pinch) {
+          if (isControlTarget(e.target)) return;
+          beginPinch(e.touches);
+        }
+        if (!pinch) return;
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        if (dist > 8) {
+          pinch.liveRatio = applyPinchRubberBand(dist / pinch.startDist, pinch.startZoom);
+          pinch.tx = midX - pinch.startMidX;
+          pinch.ty = midY - pinch.startMidY;
+          const wrap = mobilePageTransformRef.current;
+          if (wrap) {
+            wrap.style.transition = 'none';
+            wrap.style.willChange = 'transform';
+            wrap.style.transformOrigin = `${pinch.originInPageX}px ${pinch.originInPageY}px`;
+            wrap.style.transform = `translate3d(${pinch.tx}px, ${pinch.ty}px, 0) scale(${pinch.liveRatio})`;
+          }
+        }
+        return;
+      }
+
+      if (pinch) return;
+      if (!swipe || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - swipe.startX;
+      const dy = t.clientY - swipe.startY;
+      swipe.lastDx = dx;
+
+      // Keep native 2D inertial scrolling untouched while zoomed in
+      if (zoomRef.current > 1 || swipe.hadSelectionOnStart) return;
+      if (activeToolRef.current !== 'read' || swipeAnimatingRef.current) return;
+
+      if (!swipe.horizontalLocked) {
+        if (Math.hypot(dx, dy) > 8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          swipe.horizontalLocked = true;
+        } else {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      const wrap = mobilePageTransformRef.current;
+      if (wrap) {
+        const canPrev = currentPageRef.current > 1;
+        const canNext = currentPageRef.current < pageCountRef.current;
+        const visualDx = applySwipeEdgeResistance(dx, canPrev, canNext);
+        wrap.style.transition = 'none';
+        wrap.style.transform = `translate3d(${visualDx}px, 0, 0)`;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinch && e.touches.length < 2) {
+        const activePinch = pinch;
+        pinch = null;
+        finishPinch(activePinch);
+        return;
+      }
+
+      if (!swipe || e.touches.length > 0) return;
+      const activeSwipe = swipe;
+      swipe = null;
+
+      if (Date.now() < justPinchedUntil) return;
+      const changed = e.changedTouches[0];
+      const endX = changed ? changed.clientX : activeSwipe.startX + activeSwipe.lastDx;
+      const endY = changed ? changed.clientY : activeSwipe.startY;
+      const dx = endX - activeSwipe.startX;
+      const dy = endY - activeSwipe.startY;
+      const elapsed = Date.now() - activeSwipe.startTime;
+
+      if (activeSwipe.horizontalLocked) {
+        const dir = shouldCommitPageSwipe(dx, elapsed, el.clientWidth);
+        if (dir === 1 && currentPageRef.current < pageCountRef.current) {
+          mobileTurnPage('next', 'drag');
+        } else if (dir === -1 && currentPageRef.current > 1) {
+          mobileTurnPage('prev', 'drag');
+        } else if (mobilePageTransformRef.current) {
+          const wrap = mobilePageTransformRef.current;
+          wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+          wrap.style.transform = 'translate3d(0, 0, 0)';
+        }
+        return;
+      }
+
+      const sel = window.getSelection();
+      const hasSelection = Boolean(sel && !sel.isCollapsed);
+      if (
+        Math.hypot(dx, dy) < 10 &&
+        elapsed < 260 &&
+        !activeSwipe.hadSelectionOnStart &&
+        !hasSelection &&
+        activeToolRef.current === 'read'
+      ) {
+        const now = Date.now();
+        const prev = lastTapRef.current;
+        if (prev && now - prev.time < 280 && Math.hypot(endX - prev.x, endY - prev.y) < 32) {
+          lastTapRef.current = null;
+          if (singleTapTimerRef.current !== null) {
+            clearTimeout(singleTapTimerRef.current);
+            singleTapTimerRef.current = null;
+          }
+          if (zoomRef.current > 1.05) {
+            commitZoomAtPoint(1);
+          } else {
+            commitZoomAtPoint(1.75, endX, endY);
+          }
+        } else {
+          lastTapRef.current = { x: endX, y: endY, time: now };
+          if (zoomRef.current <= 1) {
+            const rect = el.getBoundingClientRect();
+            const ratioX = (endX - rect.left) / Math.max(1, rect.width);
+            if (singleTapTimerRef.current !== null) {
+              clearTimeout(singleTapTimerRef.current);
+            }
+            singleTapTimerRef.current = setTimeout(() => {
+              singleTapTimerRef.current = null;
+              if (ratioX < 0.16) {
+                mobileTurnPage('prev', 'api');
+              } else if (ratioX > 0.84) {
+                mobileTurnPage('next', 'api');
+              } else {
+                setChromeHidden((prevHidden) => !prevHidden);
+              }
+            }, 260);
+          }
+        }
+      }
+    };
+
+    const onTouchCancel = () => {
+      if (pinch) {
+        const activePinch = pinch;
+        pinch = null;
+        finishPinch(activePinch);
+      }
+      if (swipe?.horizontalLocked && mobilePageTransformRef.current) {
+        const wrap = mobilePageTransformRef.current;
+        wrap.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+        wrap.style.transform = 'translate3d(0, 0, 0)';
+      }
+      swipe = null;
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchCancel);
+    };
+  }, [isMobile, commitZoomAtPoint, mobileTurnPage]);
+
   const handleScrub = useCallback(
     (targetPage: number) => {
       const clamped = clampPage(targetPage, pageCount);
       persistPage(clamped);
-      if (zoom <= 1 && bookHandleRef.current) {
+      if (!isMobile && zoom <= 1 && bookHandleRef.current) {
         bookHandleRef.current.jumpTo(
           pdfPageToGrabfoldPosition(clamped, pageCount, effectiveLayout),
         );
       }
     },
-    [pageCount, persistPage, zoom, effectiveLayout],
+    [isMobile, pageCount, persistPage, zoom, effectiveLayout],
   );
 
   const handleNext = useCallback(() => {
+    if (isMobile) {
+      mobileTurnPage('next', 'api');
+      return;
+    }
     if (zoom <= 1 && bookHandleRef.current) {
       void bookHandleRef.current.next();
       return;
     }
     persistPage(getNextPage(currentPage, pageCount, effectiveLayout));
-  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
+  }, [isMobile, mobileTurnPage, zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
   const handlePrev = useCallback(() => {
+    if (isMobile) {
+      mobileTurnPage('prev', 'api');
+      return;
+    }
     if (zoom <= 1 && bookHandleRef.current) {
       void bookHandleRef.current.prev();
       return;
     }
     persistPage(getPrevPage(currentPage, pageCount, effectiveLayout));
-  }, [zoom, currentPage, pageCount, effectiveLayout, persistPage]);
+  }, [isMobile, mobileTurnPage, zoom, currentPage, pageCount, effectiveLayout, persistPage]);
 
   const handleToggleBookmark = useCallback(async () => {
     if (currentBookmark) {
@@ -692,26 +1159,35 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [currentPage]);
 
-  // Unified floating lookup icon (Read) & touch apply pill (Highlight/Markup)
+  // Unified floating lookup trigger in Read mode (tolerates tiny touch scroll jitter)
   useEffect(() => {
-    const wantsFloatingSelection =
-      activeTool === 'read' ||
-      (isMobile && (activeTool === 'highlight' || activeTool === 'markup'));
-    if (!wantsFloatingSelection) {
+    if (activeTool !== 'read') {
       setFloatingSelection(null);
       return;
     }
 
     let selectionTimer: ReturnType<typeof setTimeout> | null = null;
     let pointerTimer: ReturnType<typeof setTimeout> | null = null;
+    const stage = stageRef.current;
+    let scrollOrigin: { top: number; left: number } | null = null;
+
+    const captureSelection = (shouldSnap: boolean) => {
+      const payload = readPageSelection(shouldSnap);
+      if (payload && stage) {
+        scrollOrigin = { top: stage.scrollTop, left: stage.scrollLeft };
+      } else {
+        scrollOrigin = null;
+      }
+      setFloatingSelection(payload);
+    };
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest('[data-note-editor]')) return;
       if (pointerTimer !== null) clearTimeout(pointerTimer);
       // Only auto-snap on mouse release so Android selection handles are never fought
-      const shouldSnap = e.pointerType === 'mouse' && activeTool === 'read';
+      const shouldSnap = e.pointerType === 'mouse';
       pointerTimer = setTimeout(() => {
-        setFloatingSelection(readPageSelection(shouldSnap));
+        captureSelection(shouldSnap);
       }, 10);
     };
 
@@ -722,17 +1198,26 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           clearTimeout(selectionTimer);
           selectionTimer = null;
         }
+        scrollOrigin = null;
         setFloatingSelection(null);
         return;
       }
       if (selectionTimer !== null) clearTimeout(selectionTimer);
       selectionTimer = setTimeout(() => {
-        setFloatingSelection(readPageSelection(false));
+        captureSelection(false);
       }, 220);
     };
 
-    const stage = stageRef.current;
-    const onScroll = () => setFloatingSelection(null);
+    const onScroll = () => {
+      if (!stage || !scrollOrigin) return;
+      if (
+        Math.abs(stage.scrollTop - scrollOrigin.top) > 20 ||
+        Math.abs(stage.scrollLeft - scrollOrigin.left) > 20
+      ) {
+        scrollOrigin = null;
+        setFloatingSelection(null);
+      }
+    };
 
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('selectionchange', onSelectionChange);
@@ -744,7 +1229,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       if (selectionTimer !== null) clearTimeout(selectionTimer);
       if (pointerTimer !== null) clearTimeout(pointerTimer);
     };
-  }, [activeTool, isMobile, readPageSelection]);
+  }, [activeTool, readPageSelection]);
 
   // Annotation CRUD with undo/redo snapshots persisted in Dexie
   const pushUndoSnapshot = useCallback(() => {
@@ -855,17 +1340,17 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       }
       if (mod && (event.key === '=' || event.key === '+')) {
         event.preventDefault();
-        setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))));
+        commitZoomAtPoint(zoomRef.current + 0.25);
         return;
       }
       if (mod && event.key === '-') {
         event.preventDefault();
-        setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))));
+        commitZoomAtPoint(zoomRef.current - 0.25);
         return;
       }
       if (mod && event.key === '0') {
         event.preventDefault();
-        setZoom(1);
+        commitZoomAtPoint(1);
         return;
       }
 
@@ -929,6 +1414,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     handleToggleBookmark,
     handleUndo,
     handleRedo,
+    commitZoomAtPoint,
     lookupState,
     selectionMenu,
     showSearch,
@@ -1173,6 +1659,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   }, []);
 
   const isSpreadRendered = visiblePages.length === 2;
+  const mobileMaxWidth = Math.max(180, stageSize.width - 12);
+  const mobileMaxHeight = Math.max(220, stageSize.height - 160);
   const zoomedMaxWidth = Math.max(
     180,
     isSpreadRendered ? (stageSize.width - 28) / 2 : stageSize.width - 20,
@@ -1182,11 +1670,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
   return (
     <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[var(--desk)] text-[var(--ink)]">
-      {/* Minimal Top Bar (auto-hidden during immersive mobile reading) */}
+      {/* Minimal Top Bar (overlay slide-away on mobile so hiding chrome never reflows the page) */}
       <header
-        className={`safe-pt flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--paper)]/75 px-2 sm:gap-2 sm:px-4 ${
-          isMobile && chromeHidden ? 'hidden' : ''
-        }`}
+        className={
+          isMobile
+            ? `safe-pt fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--paper)]/92 px-2 backdrop-blur-md transition-transform duration-200 ease-out ${
+                chromeHidden ? 'pointer-events-none -translate-y-full' : 'translate-y-0'
+              }`
+            : 'safe-pt flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--paper)]/75 px-2 sm:gap-2 sm:px-4'
+        }
       >
         <div className="flex min-w-0 min-h-[50px] items-center gap-1 sm:gap-1.5">
           <button
@@ -1221,7 +1713,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <div className="mr-1 hidden items-center gap-0.5 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-1 py-0.5 sm:inline-flex">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+              onClick={() => commitZoomAtPoint(zoom - 0.25)}
               disabled={zoom <= 1}
               aria-label="Zoom out"
               className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[5px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-40"
@@ -1230,7 +1722,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             </button>
             <button
               type="button"
-              onClick={() => setZoom(1)}
+              onClick={() => commitZoomAtPoint(1)}
               title="Reset zoom"
               className="min-w-[42px] text-center text-[12px] font-medium text-[var(--ink-secondary)]"
             >
@@ -1238,8 +1730,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             </button>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-              disabled={zoom >= 2.5}
+              onClick={() => commitZoomAtPoint(zoom + 0.25)}
+              disabled={zoom >= MAX_READER_ZOOM}
               aria-label="Zoom in"
               className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[5px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-40"
             >
@@ -1342,9 +1834,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           pageTurnSound={pageTurnSound}
           isMobile={isMobile}
           zoom={zoom}
-          onZoomIn={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-          onZoomOut={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
-          onResetZoom={() => setZoom(1)}
+          onZoomIn={() => commitZoomAtPoint(zoom + 0.25)}
+          onZoomOut={() => commitZoomAtPoint(zoom - 0.25)}
+          onResetZoom={() => commitZoomAtPoint(1)}
           onChangeTheme={onSetTheme}
           onChangeDarkPaperMode={handleChangeDarkPaper}
           onChangePageLayout={handleChangeLayout}
@@ -1389,52 +1881,105 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         )}
 
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Compact floating navigation & reset pill while zoomed in */}
-          {zoom > 1 && pdfDoc && !loadError && !passwordNeeded && (
-            <div
-              role="group"
-              aria-label="Zoomed page controls"
-              className="absolute top-2.5 right-3 z-30 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
-            >
-              <button
-                type="button"
-                onClick={handlePrev}
-                disabled={visiblePages[0] <= 1}
-                aria-label="Previous page"
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+          {/* Compact floating zoom / navigation pill while zoomed in */}
+          {zoom > 1 &&
+            pdfDoc &&
+            !loadError &&
+            !passwordNeeded &&
+            (isMobile ? (
+              !showSettings &&
+              !showSearch && (
+                <div
+                  role="group"
+                  aria-label="Zoom controls"
+                  className="fixed top-[calc(58px+env(safe-area-inset-top,0px))] left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => commitZoomAtPoint(zoom - 0.25)}
+                    disabled={zoom <= 1}
+                    aria-label="Zoom out"
+                    className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+                  >
+                    <MagnifyingGlassMinus size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitZoomAtPoint(1)}
+                    title="Reset zoom"
+                    className="min-w-[48px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitZoomAtPoint(zoom + 0.25)}
+                    disabled={zoom >= MAX_READER_ZOOM}
+                    aria-label="Zoom in"
+                    className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+                  >
+                    <MagnifyingGlassPlus size={15} />
+                  </button>
+                </div>
+              )
+            ) : (
+              <div
+                role="group"
+                aria-label="Zoomed page controls"
+                className="absolute top-2.5 right-3 z-30 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
               >
-                <CaretLeft size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                title="Reset zoom"
-                className="min-w-[46px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
-              >
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={handleNext}
-                disabled={visiblePages[visiblePages.length - 1] >= pageCount}
-                aria-label="Next page"
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
-              >
-                <CaretRight size={16} />
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  disabled={visiblePages[0] <= 1}
+                  aria-label="Previous page"
+                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+                >
+                  <CaretLeft size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commitZoomAtPoint(1)}
+                  title="Reset zoom"
+                  className="min-w-[46px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={visiblePages[visiblePages.length - 1] >= pageCount}
+                  aria-label="Next page"
+                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+                >
+                  <CaretRight size={16} />
+                </button>
+              </div>
+            ))}
 
           {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
           <main
         ref={stageRef}
-        className={`relative flex flex-1 ${
-          zoom > 1
-            ? 'items-start justify-start overflow-auto p-4'
-            : 'items-center justify-center overflow-hidden px-2 py-1 sm:px-5 sm:py-2'
-        }`}
+        className={
+          isMobile
+            ? `relative flex flex-1 ${
+                zoom > 1
+                  ? 'items-start justify-start overflow-auto px-3 pt-[calc(64px+env(safe-area-inset-top,0px))] pb-[calc(124px+env(safe-area-inset-bottom,0px))]'
+                  : 'items-center justify-center overflow-hidden px-1.5 pt-[calc(54px+env(safe-area-inset-top,0px))] pb-[calc(102px+env(safe-area-inset-bottom,0px))]'
+              }`
+            : `relative flex flex-1 ${
+                zoom > 1
+                  ? 'items-start justify-start overflow-auto p-4'
+                  : 'items-center justify-center overflow-hidden px-2 py-1 sm:px-5 sm:py-2'
+              }`
+        }
         onPointerDown={(e) => {
+          if (isMobile || e.pointerType === 'touch') return;
+          if (zoom <= 1 || activeTool !== 'read') return;
+          const el = stageRef.current;
+          if (!el) return;
           const targetNode = e.target as Node | null;
+          if (targetNode && !el.contains(targetNode)) return;
           const isInteractiveTarget =
             targetNode instanceof Element &&
             Boolean(
@@ -1442,40 +1987,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 '[role="dialog"], [data-note-editor], [data-note-id], button, input, textarea, select, a',
               ),
             );
-
-          if (e.pointerType === 'touch') {
-            touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            if (touchPointersRef.current.size === 2) {
-              const pts = Array.from(touchPointersRef.current.values());
-              const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-              if (dist > 8) {
-                pinchRef.current = { startDist: dist, startZoom: zoomRef.current };
-              }
-              tapStartRef.current = null;
-              if (singleTapTimerRef.current !== null) {
-                clearTimeout(singleTapTimerRef.current);
-                singleTapTimerRef.current = null;
-              }
-              return;
-            }
-            if (
-              touchPointersRef.current.size === 1 &&
-              activeTool === 'read' &&
-              !isInteractiveTarget
-            ) {
-              tapStartRef.current = {
-                x: e.clientX,
-                y: e.clientY,
-                time: Date.now(),
-                pointerId: e.pointerId,
-              };
-            }
-          }
-
-          if (zoom <= 1 || activeTool !== 'read') return;
-          const el = stageRef.current;
-          if (!el) return;
-          if (targetNode && !el.contains(targetNode)) return;
           if (isInteractiveTarget) return;
           const isMiddleClick = e.button === 1;
           const isLeftClickOutsidePage =
@@ -1492,27 +2003,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           el.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
-          if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
-            touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            const pinch = pinchRef.current;
-            if (pinch && touchPointersRef.current.size >= 2) {
-              const pts = Array.from(touchPointersRef.current.values());
-              const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-              if (dist > 8) {
-                const rawZoom = (dist / pinch.startDist) * pinch.startZoom;
-                const clamped = Math.max(1, Math.min(2.5, Math.round(rawZoom * 20) / 20));
-                setZoom(clamped);
-              }
-              return;
-            }
-            if (
-              tapStartRef.current?.pointerId === e.pointerId &&
-              Math.hypot(e.clientX - tapStartRef.current.x, e.clientY - tapStartRef.current.y) > 10
-            ) {
-              tapStartRef.current = null;
-            }
-          }
-
+          if (isMobile) return;
           const pan = panStateRef.current;
           const el = stageRef.current;
           if (!pan || !el || pan.pointerId !== e.pointerId) return;
@@ -1520,60 +2011,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           el.scrollTop = pan.scrollTop - (e.clientY - pan.startY);
         }}
         onPointerUp={(e) => {
-          if (e.pointerType === 'touch') {
-            touchPointersRef.current.delete(e.pointerId);
-            if (touchPointersRef.current.size < 2 && pinchRef.current) {
-              pinchRef.current = null;
-              tapStartRef.current = null;
-            } else if (
-              tapStartRef.current?.pointerId === e.pointerId &&
-              Date.now() - tapStartRef.current.time < 260 &&
-              activeTool === 'read'
-            ) {
-              const tap = tapStartRef.current;
-              tapStartRef.current = null;
-              const sel = window.getSelection();
-              const hasSelection = Boolean(sel && !sel.isCollapsed);
-              if (!hasSelection) {
-                const now = Date.now();
-                const prev = lastTapRef.current;
-                if (
-                  prev &&
-                  now - prev.time < 280 &&
-                  Math.hypot(tap.x - prev.x, tap.y - prev.y) < 28
-                ) {
-                  lastTapRef.current = null;
-                  if (singleTapTimerRef.current !== null) {
-                    clearTimeout(singleTapTimerRef.current);
-                    singleTapTimerRef.current = null;
-                  }
-                  setZoom((z) => (z > 1.05 ? 1 : 1.75));
-                } else {
-                  lastTapRef.current = { x: tap.x, y: tap.y, time: now };
-                  if (isMobile && zoomRef.current <= 1 && stageRef.current) {
-                    const rect = stageRef.current.getBoundingClientRect();
-                    const ratioX = (tap.x - rect.left) / Math.max(1, rect.width);
-                    if (singleTapTimerRef.current !== null) {
-                      clearTimeout(singleTapTimerRef.current);
-                    }
-                    singleTapTimerRef.current = setTimeout(() => {
-                      singleTapTimerRef.current = null;
-                      if (ratioX < 0.18) {
-                        handlePrev();
-                      } else if (ratioX > 0.82) {
-                        handleNext();
-                      } else {
-                        setChromeHidden((prevHidden) => !prevHidden);
-                      }
-                    }, 260);
-                  }
-                }
-              }
-            } else if (tapStartRef.current?.pointerId === e.pointerId) {
-              tapStartRef.current = null;
-            }
-          }
-
+          if (isMobile) return;
           if (panStateRef.current?.pointerId === e.pointerId) {
             try {
               stageRef.current?.releasePointerCapture(e.pointerId);
@@ -1583,14 +2021,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             panStateRef.current = null;
           }
         }}
-        onPointerCancel={(e) => {
-          if (e.pointerType === 'touch') {
-            touchPointersRef.current.delete(e.pointerId);
-            if (touchPointersRef.current.size < 2) {
-              pinchRef.current = null;
-            }
-            tapStartRef.current = null;
-          }
+        onPointerCancel={() => {
           panStateRef.current = null;
         }}
         onClick={() => {
@@ -1660,6 +2091,46 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </form>
         ) : !pdfDoc ? (
           <p className="text-[14px] text-[var(--ink-muted)]">Opening book…</p>
+        ) : isMobile ? (
+          /* Unified persistent single-page mobile stage (never unmounts across 1.0x <-> 3.0x zoom) */
+          <div
+            className={
+              zoom > 1
+                ? 'relative m-auto flex'
+                : 'relative flex h-full w-full items-center justify-center'
+            }
+          >
+            <div
+              ref={mobilePageTransformRef}
+              className="relative flex rounded-[4px] shadow-[0_14px_34px_rgba(35,26,29,0.18),0_2px_6px_rgba(35,26,29,0.08)]"
+            >
+              <PdfPageCanvas
+                key="mobile-active-page"
+                doc={pdfDoc}
+                bookId={book.id}
+                pageNumber={currentPage}
+                maxWidth={mobileMaxWidth}
+                maxHeight={mobileMaxHeight}
+                zoom={zoom}
+                isDark={theme === 'dark'}
+                darkPaperMode={darkPaperMode}
+                side="single"
+                isCompact
+                disableTextSelection={activeTool === 'highlight' || activeTool === 'markup'}
+                isBookmarked={bookmarks.some((bm) => bm.pageNumber === currentPage)}
+                annotations={annotations.filter((ann) => ann.pageNumber === currentPage)}
+                activeTool={activeTool}
+                markupSubtool={markupSubtool}
+                activeInkColor={activeInkColor}
+                activeHighlightColor={activeHighlightColor}
+                eraserRadius={eraserRadius}
+                onAddAnnotation={handleAddAnnotation}
+                onUpdateAnnotation={handleUpdateAnnotation}
+                onDeleteAnnotation={handleDeleteAnnotation}
+                onApplyPageAnnotations={handleApplyPageAnnotations}
+              />
+            </div>
+          </div>
         ) : zoom <= 1 ? (
           <div className="relative flex h-full w-full items-center justify-center">
             {visiblePages[0] > 1 && (
@@ -1754,11 +2225,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         )}
       </main>
 
-      {/* Writing Dock + Minimal Bottom Hairline Scrubber */}
+      {/* Writing Dock + Minimal Bottom Hairline Scrubber (overlay slide-away on mobile) */}
       <footer
-        className={`safe-pb flex shrink-0 flex-col items-center gap-2 px-3 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)] sm:gap-1.5 sm:px-4 ${
-          isMobile && chromeHidden ? 'hidden' : ''
-        }`}
+        className={
+          isMobile
+            ? `safe-pb fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 border-t border-[var(--border)]/60 bg-[var(--paper)]/92 px-3 pt-1.5 pb-2 text-[12.5px] text-[var(--ink-muted)] backdrop-blur-md transition-transform duration-200 ease-out ${
+                chromeHidden ? 'pointer-events-none translate-y-full' : 'translate-y-0'
+              }`
+            : 'safe-pb flex shrink-0 flex-col items-center gap-2 px-3 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)] sm:gap-1.5 sm:px-4'
+        }
       >
         {pdfDoc && !loadError && !passwordNeeded && (
           <WritingDock
@@ -1779,8 +2254,17 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           />
         )}
 
-        <div className="flex h-[32px] w-full max-w-[540px] items-center justify-center gap-3 sm:h-[24px]">
-          <span className="min-w-[68px] text-right tabular-nums">
+        <div className="flex h-[36px] w-full max-w-[540px] items-center justify-center gap-2 sm:h-[24px] sm:gap-3">
+          <button
+            type="button"
+            onClick={handlePrev}
+            disabled={visiblePages[0] <= 1}
+            aria-label="Previous page"
+            className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] active:bg-[var(--desk)] disabled:opacity-35 lg:hidden"
+          >
+            <CaretLeft size={18} />
+          </button>
+          <span className="min-w-[60px] text-center tabular-nums sm:min-w-[68px] sm:text-right">
             {formatPageRange(visiblePages, pageCount)}
           </span>
           <div className="relative flex w-full max-w-[460px] items-center">
@@ -1800,7 +2284,16 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               className="absolute inset-0 h-8 w-full cursor-pointer opacity-0 sm:h-6"
             />
           </div>
-          <span className="min-w-[36px] tabular-nums">{pageCount}</span>
+          <span className="hidden min-w-[36px] tabular-nums sm:inline">{pageCount}</span>
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={visiblePages[visiblePages.length - 1] >= pageCount}
+            aria-label="Next page"
+            className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] active:bg-[var(--desk)] disabled:opacity-35 lg:hidden"
+          >
+            <CaretRight size={18} />
+          </button>
         </div>
       </footer>
         </div>
@@ -1829,7 +2322,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         <SelectionLookupButton
           anchorRect={floatingSelection.anchorRect}
           text={floatingSelection.text}
-          preferBelow={isMobile}
+          isMobile={isMobile}
+          chromeHidden={chromeHidden}
           onLookup={() => {
             setLookupState({
               query: floatingSelection.text,
@@ -1843,51 +2337,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           }}
         />
       )}
-
-      {isMobile &&
-        (activeTool === 'highlight' || activeTool === 'markup') &&
-        floatingSelection &&
-        floatingSelection.selectionRects &&
-        floatingSelection.selectionRects.length > 0 &&
-        floatingSelection.pageNumber && (
-          <SelectionApplyButton
-            anchorRect={floatingSelection.anchorRect}
-            label={
-              activeTool === 'highlight'
-                ? 'Highlight'
-                : markupSubtool === 'underline'
-                  ? 'Underline'
-                  : markupSubtool === 'circle'
-                    ? 'Circle'
-                    : 'Strike'
-            }
-            color={activeTool === 'highlight' ? activeHighlightColor : activeInkColor}
-            onApply={() => {
-              const now = new Date().toISOString();
-              const kind = activeTool === 'highlight' ? 'highlight' : markupSubtool;
-              handleAddAnnotation({
-                id: crypto.randomUUID(),
-                bookId: book.id,
-                pageNumber: floatingSelection.pageNumber!,
-                kind,
-                color: activeTool === 'highlight' ? activeHighlightColor : activeInkColor,
-                payload: {
-                  kind,
-                  rects: floatingSelection.selectionRects!,
-                  text: floatingSelection.text,
-                },
-                createdAt: now,
-                updatedAt: now,
-              });
-              window.getSelection()?.removeAllRanges();
-              setFloatingSelection(null);
-            }}
-            onCancel={() => {
-              window.getSelection()?.removeAllRanges();
-              setFloatingSelection(null);
-            }}
-          />
-        )}
 
       {readerNotice && (
         <div
