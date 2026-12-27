@@ -82,9 +82,9 @@ export function ShelfCustomizeModal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[88vh] w-full max-w-[540px] flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--paper)] shadow-[var(--shadow-soft)]"
+        className="flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--paper)] shadow-[var(--shadow-soft)]"
       >
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
             {title}
           </h2>
@@ -98,7 +98,7 @@ export function ShelfCustomizeModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-6 overflow-y-auto px-6 py-5">
+        <div className="flex flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {/* Shelf Name (when editing a named category shelf) */}
           {categoryName !== undefined && onRenameCategory && (
             <div>
@@ -130,7 +130,7 @@ export function ShelfCustomizeModal({
             <p className="mb-2.5 text-[12.5px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
               Wood Finish
             </p>
-            <div className="grid grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 sm:gap-2.5">
               {WOOD_LIST.map((finish) => {
                 const theme = SHELF_WOOD_THEMES[finish];
                 const isActive = shelfStyle.wood === finish;
@@ -195,7 +195,7 @@ export function ShelfCustomizeModal({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {items.map((item) => {
                     const active = selectedDecor.includes(item.id);
                     return (
@@ -233,7 +233,7 @@ export function ShelfCustomizeModal({
           })}
         </div>
 
-        <div className="flex justify-end border-t border-[var(--border)] px-6 py-3.5">
+        <div className="safe-pb flex justify-end border-t border-[var(--border)] px-4 py-3 sm:px-6 sm:py-3.5">
           <button
             type="button"
             onClick={onClose}
