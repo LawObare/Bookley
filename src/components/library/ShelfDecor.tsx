@@ -1,4 +1,4 @@
-import type { ShelfDecorId, ShelfWoodFinish } from '@/db/schema';
+import type { ShelfDecorId, ShelfDecorPlacement, ShelfWoodFinish } from '@/db/schema';
 import abacusSvg from '@/assets/decor/abacus.svg';
 import alembicSvg from '@/assets/decor/alembic.svg';
 import amphoraSvg from '@/assets/decor/amphora.svg';
@@ -53,6 +53,44 @@ import trophySvg from '@/assets/decor/trophy.svg';
 import violinSvg from '@/assets/decor/violin.svg';
 
 export const MAX_DECOR_PER_SHELF = 5;
+export const DECOR_X_MIN = 0.06;
+export const DECOR_X_MAX = 0.94;
+export const DEFAULT_DECOR_X_SPREAD = [0.86, 0.72, 0.58, 0.44, 0.3] as const;
+
+/** Clamps a normalized shelf-floor horizontal position into the safe interior range. */
+export function clampDecorX(x: number): number {
+  if (!Number.isFinite(x)) return DEFAULT_DECOR_X_SPREAD[0];
+  const clamped = Math.max(DECOR_X_MIN, Math.min(DECOR_X_MAX, x));
+  return Math.round(clamped * 10000) / 10000;
+}
+
+/** Resolves a free-placed prop's horizontal shelf position, spreading legacy entries cleanly. */
+export function resolveFreeDecorX(
+  placement: Pick<ShelfDecorPlacement, 'x'>,
+  fallbackIndex: number,
+): number {
+  if (typeof placement.x === 'number' && Number.isFinite(placement.x)) {
+    return clampDecorX(placement.x);
+  }
+  return DEFAULT_DECOR_X_SPREAD[
+    Math.abs(fallbackIndex) % DEFAULT_DECOR_X_SPREAD.length
+  ];
+}
+
+/** Picks an open horizontal spot along the shelf floor so newly added props never stack. */
+export function pickDefaultDecorX(
+  existing: Array<Pick<ShelfDecorPlacement, 'x'>>,
+): number {
+  const used = existing
+    .map((item) => item.x)
+    .filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  for (const candidate of DEFAULT_DECOR_X_SPREAD) {
+    if (used.every((x) => Math.abs(x - candidate) >= 0.1)) {
+      return candidate;
+    }
+  }
+  return 0.5;
+}
 
 export interface ShelfWoodTheme {
   id: ShelfWoodFinish;
