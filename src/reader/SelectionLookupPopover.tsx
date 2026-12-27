@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -33,12 +33,13 @@ interface SelectionLookupButtonProps {
   text: string;
   isMobile?: boolean;
   chromeHidden?: boolean;
+  isZoomed?: boolean;
   onLookup: () => void;
 }
 
 /**
  * Floating lookup trigger shown in Read mode:
- * - On mobile: calm pill anchored centered above the WritingDock (never hits OS selection handles).
+ * - On mobile: calm pill clear of both Android selection handles and WritingDock.
  * - On desktop: compact magnifying-glass icon floating above the selected text.
  */
 export function SelectionLookupButton({
@@ -46,6 +47,7 @@ export function SelectionLookupButton({
   text,
   isMobile = false,
   chromeHidden = false,
+  isZoomed = false,
   onLookup,
 }: SelectionLookupButtonProps) {
   const pos = useMemo(() => {
@@ -64,6 +66,7 @@ export function SelectionLookupButton({
   const preview = text.length > 28 ? `${text.slice(0, 28).trim()}…` : text;
 
   if (isMobile) {
+    const placeTop = !isZoomed && anchorRect.top >= 120;
     return createPortal(
       <button
         type="button"
@@ -77,11 +80,15 @@ export function SelectionLookupButton({
           e.stopPropagation();
           onLookup();
         }}
-        style={{
-          bottom: chromeHidden
-            ? 'calc(20px + env(safe-area-inset-bottom, 0px))'
-            : 'calc(112px + env(safe-area-inset-bottom, 0px))',
-        }}
+        style={
+          placeTop
+            ? { top: 'calc(58px + env(safe-area-inset-top, 0px))' }
+            : {
+                bottom: chromeHidden
+                  ? 'calc(20px + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(112px + env(safe-area-inset-bottom, 0px))',
+              }
+        }
         className="fixed left-1/2 z-[64] inline-flex h-[38px] max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-4 text-[13px] font-semibold text-[var(--primary)] shadow-[0_8px_22px_rgba(35,26,29,0.22)] transition-colors active:bg-[var(--primary)] active:text-[var(--primary-ink)]"
       >
         <MagnifyingGlass size={15} weight="bold" className="shrink-0" aria-hidden="true" />
@@ -218,6 +225,7 @@ interface SelectionLookupPopoverProps {
   anchorRect: SelectionRect;
   context?: LookupContext;
   canInsertNote: boolean;
+  isMobile?: boolean;
   onInsertNote?: (shortText: string) => void;
   onClose: () => void;
 }
@@ -239,9 +247,11 @@ export function SelectionLookupPopover({
   anchorRect,
   context,
   canInsertNote,
+  isMobile = false,
   onInsertNote,
   onClose,
 }: SelectionLookupPopoverProps) {
+  const openedAtRef = useRef(performance.now());
   const [history, setHistory] = useState<string[]>([query]);
   const [retryToken, setRetryToken] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -253,6 +263,7 @@ export function SelectionLookupPopover({
   const activeQuery = history[history.length - 1] ?? query;
 
   useEffect(() => {
+    openedAtRef.current = performance.now();
     setHistory([query]);
     setDetailWiki(null);
     setShowOtherMeanings(false);
@@ -303,16 +314,19 @@ export function SelectionLookupPopover({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  const isSheet =
+    isMobile || (typeof window !== 'undefined' && window.innerWidth < 640);
+
   const layoutStyle = useMemo(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    if (vw < 640) {
+    if (isSheet) {
       return {
         position: 'fixed' as const,
         left: 12,
         right: 12,
         bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
-        maxHeight: Math.min(POPOVER_MAX_HEIGHT, vh - 110),
+        maxHeight: Math.min(POPOVER_MAX_HEIGHT, vh - 80),
       };
     }
     const width = Math.min(POPOVER_WIDTH, vw - 24);
@@ -328,7 +342,7 @@ export function SelectionLookupPopover({
       ? Math.max(12, anchorRect.bottom + 8)
       : Math.max(12, anchorRect.top - maxHeight - 8);
     return { position: 'fixed' as const, top, left, width, maxHeight };
-  }, [anchorRect]);
+  }, [anchorRect, isSheet]);
 
   const handleOpenWikiHit = (title: string) => {
     setDetailLoading(true);
@@ -382,9 +396,13 @@ export function SelectionLookupPopover({
       <div
         aria-hidden="true"
         data-note-editor="true"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={onClose}
-        className="fixed inset-0 z-[64]"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (performance.now() - openedAtRef.current < 320) return;
+          onClose();
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className={`fixed inset-0 z-[64] ${isSheet ? 'bg-black/25' : ''}`}
       />
 
       <div
