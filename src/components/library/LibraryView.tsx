@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   Books,
   CheckCircle,
@@ -20,6 +20,7 @@ import emptySearchSvg from '@/assets/illustrations/empty-search.svg';
 import { CircularProgress } from '@/components/common/CircularProgress';
 import { EmptyState } from '@/components/common/EmptyState';
 import {
+  detectBackupKind,
   exportBookNotes,
   exportFullLibraryBackup,
   importBookNotes,
@@ -273,17 +274,48 @@ export function LibraryView({
     if (!file) return;
     try {
       const text = await file.text();
-      if (text.includes('"book"')) {
+      const kind = detectBackupKind(text);
+      if (kind === 'book-notes') {
         const res = await importBookNotes(text);
         showNotice('success', `Imported notes for “${res.bookTitle}”.`);
-      } else {
+      } else if (kind === 'full-backup') {
         await importFullLibraryBackup(text);
         showNotice('success', 'Backup restored.');
+      } else {
+        showNotice('error', 'Unrecognized Bookley backup file.');
       }
     } catch (error) {
       showNotice('error', error instanceof Error ? error.message : 'Invalid backup file.');
     }
   };
+
+  // Close open Library modals cleanly on Escape
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(pendingPasswordFile) ||
+      Boolean(editingBook) ||
+      Boolean(coverEditingBook) ||
+      Boolean(detailsBook) ||
+      showNewShelf;
+    if (!anyModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (pendingPasswordFile) {
+        setPendingPasswordFile(null);
+        setPasswordInput('');
+      } else if (editingBook) {
+        setEditingBook(null);
+      } else if (coverEditingBook) {
+        setCoverEditingBook(null);
+      } else if (detailsBook) {
+        setDetailsBook(null);
+      } else if (showNewShelf) {
+        setShowNewShelf(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [pendingPasswordFile, editingBook, coverEditingBook, detailsBook, showNewShelf]);
 
   const openRename = (book: BookRecord) => {
     setEditingBook(book);
@@ -595,9 +627,9 @@ export function LibraryView({
         </div>
       </header>
 
-      {/* Mobile Compact Search Row */}
-      <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
-        <label className="flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
+      {/* Mobile Compact Search & Backup Row */}
+      <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
           <MagnifyingGlass size={16} aria-hidden="true" />
           <input
             type="search"
@@ -608,6 +640,24 @@ export function LibraryView({
             className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
         </label>
+        <button
+          type="button"
+          onClick={handleExportBackup}
+          title="Export backup"
+          aria-label="Export backup"
+          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:hidden"
+        >
+          <Export size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={() => backupInputRef.current?.click()}
+          title="Import notes or backup"
+          aria-label="Import notes or backup"
+          className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] border border-[var(--border)] bg-[var(--paper)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:hidden"
+        >
+          <UploadSimple size={16} />
+        </button>
       </div>
 
       {/* Main Content */}
@@ -934,8 +984,12 @@ export function LibraryView({
 
       {/* Rename Modal */}
       {editingBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setEditingBook(null)}
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               void handleSaveRename();
@@ -987,8 +1041,15 @@ export function LibraryView({
 
       {/* Session-Only Password Prompt for Locked PDFs */}
       {pendingPasswordFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => {
+            setPendingPasswordFile(null);
+            setPasswordInput('');
+          }}
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               void handleIngest([pendingPasswordFile.file], passwordInput);
