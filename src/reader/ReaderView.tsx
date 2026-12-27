@@ -35,6 +35,7 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import {
   deterministicNoteTilt,
   ERASER_SIZES,
+  expandRangeToWholeWords,
   FOUNTAIN_INKS,
   getPreferredNoteFont,
   getUnionNormalizedRect,
@@ -82,6 +83,7 @@ import {
 } from './readerUtils';
 import {
   SelectionContextMenu,
+  SelectionLookupButton,
   SelectionLookupPopover,
   type SelectionRect,
 } from './SelectionLookupPopover';
@@ -197,7 +199,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [selectionMenu, setSelectionMenu] = useState<
     (PageSelectionPayload & { clientX: number; clientY: number }) | null
   >(null);
-  const [mobileSelection, setMobileSelection] = useState<PageSelectionPayload | null>(null);
+  const [floatingSelection, setFloatingSelection] = useState<PageSelectionPayload | null>(null);
   const [lookupState, setLookupState] = useState<
     (Omit<PageSelectionPayload, 'text'> & { query: string }) | null
   >(null);
@@ -498,17 +500,32 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [book.id, book.title]);
 
-  const readPageSelection = useCallback((): PageSelectionPayload | null => {
+  const readPageSelection = useCallback((snapToWords = false): PageSelectionPayload | null => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-    const text = cleanLookupQuery(selection.toString());
-    if (!text) return null;
 
-    const range = selection.getRangeAt(0);
+    let range = selection.getRangeAt(0);
     const node = range.commonAncestorContainer;
     const el = node instanceof Element ? node : node.parentElement;
     const pageEl = el?.closest('[data-page-number]') ?? null;
     if (!pageEl || !stageRef.current?.contains(pageEl)) return null;
+
+    const textLayer = pageEl.querySelector('.textLayer');
+    if (snapToWords && textLayer) {
+      const snapped = expandRangeToWholeWords(range, textLayer);
+      if (snapped.toString() !== range.toString()) {
+        try {
+          selection.removeAllRanges();
+          selection.addRange(snapped);
+          range = snapped;
+        } catch {
+          // Keep original range if browser refuses range replacement
+        }
+      }
+    }
+
+    const text = cleanLookupQuery(range.toString());
+    if (!text) return null;
 
     const rect = range.getBoundingClientRect();
     if (rect.width <= 0 && rect.height <= 0) return null;
@@ -537,7 +554,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
 
     let context: LookupContext | undefined;
-    const textLayer = pageEl.querySelector('.textLayer');
     if (textLayer) {
       let fullText = '';
       let selStart = -1;
@@ -594,36 +610,65 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   useEffect(() => {
     if (activeTool !== 'read') {
       setSelectionMenu(null);
-      setMobileSelection(null);
+      setFloatingSelection(null);
       setLookupState(null);
     }
   }, [activeTool]);
 
   useEffect(() => {
     setSelectionMenu(null);
-    setMobileSelection(null);
+    setFloatingSelection(null);
     setLookupState(null);
   }, [currentPage]);
 
-  // Mobile floating Look up pill on text selection in Read mode
+  // Unified floating magnifying-glass lookup button & smart whole-word snapping in Read mode
   useEffect(() => {
-    if (!isMobile || activeTool !== 'read') {
-      setMobileSelection(null);
+    if (activeTool !== 'read') {
+      setFloatingSelection(null);
       return;
     }
-    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    let selectionTimer: ReturnType<typeof setTimeout> | null = null;
+    let pointerTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-note-editor]')) return;
+      if (pointerTimer !== null) clearTimeout(pointerTimer);
+      pointerTimer = setTimeout(() => {
+        setFloatingSelection(readPageSelection(true));
+      }, 10);
+    };
+
     const onSelectionChange = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        setMobileSelection(readPageSelection());
-      }, 240);
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) {
+        if (selectionTimer !== null) {
+          clearTimeout(selectionTimer);
+          selectionTimer = null;
+        }
+        setFloatingSelection(null);
+        return;
+      }
+      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(() => {
+        setFloatingSelection(readPageSelection(false));
+      }, 220);
     };
+
+    const stage = stageRef.current;
+    const onScroll = () => setFloatingSelection(null);
+
+    document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('selectionchange', onSelectionChange);
+    stage?.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      document.removeEventListener('pointerup', onPointerUp);
       document.removeEventListener('selectionchange', onSelectionChange);
-      if (timer !== null) clearTimeout(timer);
+      stage?.removeEventListener('scroll', onScroll);
+      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      if (pointerTimer !== null) clearTimeout(pointerTimer);
     };
-  }, [isMobile, activeTool, readPageSelection]);
+  }, [activeTool, readPageSelection]);
 
   // Annotation CRUD with undo/redo snapshots persisted in Dexie
   const pushUndoSnapshot = useCallback(() => {
@@ -1420,26 +1465,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
       {/* Writing Dock + Minimal Bottom Hairline Scrubber */}
       <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)]">
-        {isMobile && activeTool === 'read' && mobileSelection && !lookupState && (
-          <button
-            type="button"
-            onClick={() => {
-              setLookupState({
-                query: mobileSelection.text,
-                anchorRect: mobileSelection.anchorRect,
-                pageNumber: mobileSelection.pageNumber,
-                noteAnchor: mobileSelection.noteAnchor,
-                selectionRects: mobileSelection.selectionRects,
-                context: mobileSelection.context,
-              });
-              setMobileSelection(null);
-            }}
-            className="mb-0.5 inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink)] shadow-[var(--shadow-soft)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
-          >
-            <MagnifyingGlass size={14} aria-hidden="true" />
-            <span className="max-w-[200px] truncate">Look up “{mobileSelection.text}”</span>
-          </button>
-        )}
         {pdfDoc && !loadError && !passwordNeeded && (
           <WritingDock
             activeTool={activeTool}
@@ -1504,6 +1529,24 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           />
         )}
       </div>
+
+      {activeTool === 'read' && floatingSelection && !lookupState && !selectionMenu && (
+        <SelectionLookupButton
+          anchorRect={floatingSelection.anchorRect}
+          text={floatingSelection.text}
+          onLookup={() => {
+            setLookupState({
+              query: floatingSelection.text,
+              anchorRect: floatingSelection.anchorRect,
+              pageNumber: floatingSelection.pageNumber,
+              noteAnchor: floatingSelection.noteAnchor,
+              selectionRects: floatingSelection.selectionRects,
+              context: floatingSelection.context,
+            });
+            setFloatingSelection(null);
+          }}
+        />
+      )}
 
       {selectionMenu && (
         <SelectionContextMenu
