@@ -11,6 +11,7 @@ import { Check, DotsSixVertical, Trash } from '@phosphor-icons/react';
 import type { AnnotationRecord, NormalizedPoint, NotePayload } from '@/db/schema';
 import {
   applyEraserSegment,
+  buildHandArrowPath,
   buildHandCirclePath,
   buildHandHighlightPath,
   buildHandStrikePath,
@@ -934,6 +935,38 @@ export function PageAnnotationLayer({
                 );
               })}
             </g>
+          );
+        })}
+        {/* Live Hand-Drawn Arrows Linking Underlined Words to Their Notes */}
+        {renderedAnnotations.map((ann) => {
+          if (ann.payload.kind !== 'note' || !ann.payload.anchorRect) return null;
+          const isResizingThis = resizeBox?.id === ann.id;
+          const isDraggingThis = dragPos?.id === ann.id;
+          const displayX = isResizingThis
+            ? resizeBox.x
+            : isDraggingThis
+              ? dragPos.x
+              : ann.payload.x;
+          const displayY = isDraggingThis ? dragPos.y : ann.payload.y;
+          const displayWidth = isResizingThis ? resizeBox.width : ann.payload.width;
+          const arrowPath = buildHandArrowPath(
+            ann.payload.anchorRect,
+            { x: displayX, y: displayY, width: displayWidth },
+            ann.id,
+            vbHeight,
+          );
+          if (!arrowPath) return null;
+          return (
+            <path
+              key={`arrow-${ann.id}`}
+              d={arrowPath}
+              fill="none"
+              stroke={ann.color}
+              strokeWidth={1.9}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.85}
+            />
           );
         })}
       </svg>
