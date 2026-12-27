@@ -331,6 +331,104 @@ export function buildHandCirclePath(
     C ${(cx - rx * 1.06).toFixed(1)} ${(cy + ry * 0.35).toFixed(1)}, ${(cx - rx * 1.01).toFixed(1)} ${(cy - ry * 0.76).toFixed(1)}, ${(cx - rx * 0.56).toFixed(1)} ${(cy - ry * 0.82).toFixed(1)}`;
 }
 
+/** Computes the tight union bounding rect covering all provided normalized rects. */
+export function getUnionNormalizedRect(rects: NormalizedRect[]): NormalizedRect | null {
+  if (rects.length === 0) return null;
+  let minX = rects[0].x;
+  let minY = rects[0].y;
+  let maxX = rects[0].x + rects[0].width;
+  let maxY = rects[0].y + rects[0].height;
+  for (let i = 1; i < rects.length; i += 1) {
+    const r = rects[i];
+    if (r.x < minX) minX = r.x;
+    if (r.y < minY) minY = r.y;
+    if (r.x + r.width > maxX) maxX = r.x + r.width;
+    if (r.y + r.height > maxY) maxY = r.y + r.height;
+  }
+  return { x: minX, y: minY, width: Math.max(0, maxX - minX), height: Math.max(0, maxY - minY) };
+}
+
+/**
+ * Builds a delicate hand-drawn curved ink arrow from an underlined word to its linked note
+ * in isotropic 0..1000 x 0..vbHeight SVG coordinates. Returns `null` when overlapping/too close.
+ */
+export function buildHandArrowPath(
+  anchorRect: NormalizedRect,
+  noteTarget: { x: number; y: number; width?: number },
+  seed: string,
+  vbHeight = 1000,
+): string | null {
+  const ax1 = anchorRect.x * 1000;
+  const ax2 = (anchorRect.x + anchorRect.width) * 1000;
+  const acx = (ax1 + ax2) / 2;
+  const ayTop = anchorRect.y * vbHeight;
+  const ayBot = (anchorRect.y + anchorRect.height) * vbHeight;
+
+  const nx = noteTarget.x * 1000;
+  const ny = noteTarget.y * vbHeight;
+  const nw = (noteTarget.width ?? 0.24) * 1000;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  let sx: number;
+  let sy: number;
+  let ex: number;
+  let ey: number;
+
+  if (ny + 18 < ayTop) {
+    // Note above the underlined word
+    sx = acx;
+    sy = ayTop - 2.5;
+    ex = clamp(acx, nx + 6, nx + Math.max(12, Math.min(nw - 6, 90)));
+    ey = ny + 18;
+  } else if (ny > ayBot + 4) {
+    // Note below the underlined word
+    sx = acx;
+    sy = ayBot + 2;
+    ex = clamp(acx, nx + 8, nx + Math.max(12, Math.min(nw - 6, 90)));
+    ey = ny - 3;
+  } else if (nx > ax2 + 6) {
+    // Note to the right of the underlined word
+    sx = ax2 + 2;
+    sy = ayBot;
+    ex = nx - 5;
+    ey = ny + 9;
+  } else if (nx + nw < ax1 - 6) {
+    // Note to the left of the underlined word
+    sx = ax1 - 2;
+    sy = ayBot;
+    ex = nx + nw + 5;
+    ey = ny + 9;
+  } else {
+    // Very close / overlapping fallback
+    sx = acx;
+    sy = ayTop - 2;
+    ex = nx;
+    ey = ny + 8;
+  }
+
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const len = Math.hypot(dx, dy);
+  if (len < 12) return null;
+
+  const bowMag = Math.min(18, len * 0.22);
+  const bowSign = seededJitter(seed, 41) >= 0 ? 1 : -1;
+  const perpX = (-dy / len) * bowMag * bowSign;
+  const perpY = (dx / len) * bowMag * bowSign;
+  const cx = (sx + ex) / 2 + perpX;
+  const cy = (sy + ey) / 2 + perpY;
+
+  const angle = Math.atan2(ey - cy, ex - cx);
+  const headLen = Math.min(8.5, Math.max(5.5, len * 0.24));
+  const spread = 0.48;
+  const lx = ex - Math.cos(angle - spread) * headLen;
+  const ly = ey - Math.sin(angle - spread) * headLen;
+  const rx = ex - Math.cos(angle + spread) * headLen;
+  const ry = ey - Math.sin(angle + spread) * headLen;
+
+  return `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)} M ${lx.toFixed(1)} ${ly.toFixed(1)} L ${ex.toFixed(1)} ${ey.toFixed(1)} L ${rx.toFixed(1)} ${ry.toFixed(1)}`;
+}
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
