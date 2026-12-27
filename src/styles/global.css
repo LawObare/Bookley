@@ -124,6 +124,14 @@
   top: 0;
 }
 
+.textLayer.no-select,
+.textLayer.no-select * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+  pointer-events: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
