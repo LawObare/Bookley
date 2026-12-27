@@ -3,6 +3,20 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-27
+
+Named bookmarks in the reader and panels, plus expanded project documentation and feature screenshots.
+
+### Added
+- **Named Bookmarks**: Clicking the bookmark ribbon or pressing `B` immediately saves the page and opens a compact, non-intrusive `BookmarkPopover` to name or remove the bookmark (auto-focuses on desktop only so mobile stays calm until tapped). Clicking the filled ribbon or pressing `B` on an already-bookmarked page toggles the popover instead of accidentally deleting a named bookmark.
+- **Inline Bookmark Renaming**: Added a rename (`PencilSimple`) action alongside `Remove` on every bookmark row in both the desktop **Notes & Bookmarks** panel and the mobile bottom sheet (`Enter` to save, `Escape` to cancel).
+- **Bookmark Label Helper & Tests**: Added `MAX_BOOKMARK_LABEL_LENGTH` (`80`) and `normalizeBookmarkLabel()` with whitespace cleanup, length clamping, `"Page N"` fallback, and unit test coverage. Custom bookmark names persist with no schema migration across IndexedDB, full-library backups, and per-book JSON exports.
+
+### Documentation
+- Expanded `README.md` with 7 verified full-shelf and feature screenshots, complete installation/upgrade steps, comprehensive feature breakdown, and updated desktop/mobile controls.
+- Expanded `CONTRIBUTING.md` to document the protected `main` branch ruleset, step-by-step PR workflow, dev setup, codebase map, testing/QA checklists, and Conventional Commits PR title standards.
+- Added `.github/PULL_REQUEST_TEMPLATE.md` and synced `SECURITY.md` (documenting read-only `latest.json` update checks) and `docs/06-native-packaging.md`.
+
 ## [0.1.1] - 2026-12-27
 
 Mobile reader and bookshelf overhaul, desktop auto-updater, smoother page turns, and zero-flash zoom transitions.
