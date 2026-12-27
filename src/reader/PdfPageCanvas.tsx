@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { AnnotationRecord, DarkPaperMode } from '@/db/schema';
 import type { MarkupSubtool, ReaderTool } from './annotationUtils';
 import { PageAnnotationLayer } from './PageAnnotationLayer';
+import {
+  getPaperBackdropColor,
+  makePageBitmapKey,
+  sharedPageBitmapCache,
+  snapshotCanvasToCache,
+} from './pageBitmapCache';
 import {
   computeOptimalCanvasDpr,
   computePageDisplaySize,
@@ -67,6 +73,7 @@ interface PdfPageCanvasProps {
   isCompact?: boolean;
   isBookmarked?: boolean;
   disableTextSelection?: boolean;
+  deferDetailRender?: boolean;
   annotations?: AnnotationRecord[];
   activeTool?: ReaderTool;
   markupSubtool?: MarkupSubtool;
@@ -94,6 +101,7 @@ export function PdfPageCanvas({
   isCompact = false,
   isBookmarked = false,
   disableTextSelection = false,
+  deferDetailRender = false,
   annotations = [],
   activeTool = 'read',
   markupSubtool = 'strike',
@@ -141,8 +149,26 @@ export function PdfPageCanvas({
   const targetW = fillContainer ? containerSize?.width ?? 0 : maxWidth;
   const targetH = fillContainer ? containerSize?.height ?? 0 : maxHeight;
 
+  // Synchronously paint cached page bitmap on frame 1 (zero dark flash on zoom/flip swaps)
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const cached = sharedPageBitmapCache.get(makePageBitmapKey(bookId, pageNumber));
+    if (!cached || cached.width <= 0 || cached.height <= 0) return;
+    canvas.width = cached.width;
+    canvas.height = cached.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(cached, 0, 0);
+    }
+    renderedPageRef.current = pageNumber;
+    setIsRendering(false);
+  }, [bookId, pageNumber]);
+
   useEffect(() => {
     if (targetW < 10 || targetH < 10) return;
+    // Wait until fast flip animation lands before building hi-DPI canvas and textLayer DOM
+    if (deferDetailRender && renderedPageRef.current === pageNumber) return;
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
     let textLayerInstance: pdfjsLib.TextLayer | null = null;
@@ -208,6 +234,7 @@ export function PdfPageCanvas({
         if (ctx) {
           ctx.drawImage(scratchCanvas, 0, 0);
         }
+        snapshotCanvasToCache(makePageBitmapKey(bookId, pageNumber), scratchCanvas);
         renderedPageRef.current = pageNumber;
 
         // Mount selectable text layer over the crisp canvas
@@ -273,9 +300,10 @@ export function PdfPageCanvas({
         // Ignore cancellation race
       }
     };
-  }, [doc, pageNumber, targetW, targetH, fillContainer, zoom, isCompact]);
+  }, [doc, bookId, pageNumber, targetW, targetH, fillContainer, zoom, isCompact, deferDetailRender]);
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
+  const backdropColor = getPaperBackdropColor(isDark, darkPaperMode);
 
   // Compute CSS dimensions synchronously on zoom/resize commit (using fallbackRatio on frame 1)
   const displayDimensions =
@@ -307,13 +335,14 @@ export function PdfPageCanvas({
   return (
     <div
       ref={wrapperRef}
-      className={`relative overflow-hidden bg-[var(--paper)] ${
+      className={`relative overflow-hidden ${
         fillContainer ? 'flex h-full w-full items-center justify-center' : `shrink-0 ${radiusClass}`
       }`}
       style={
         fillContainer
-          ? undefined
+          ? { backgroundColor: backdropColor }
           : {
+              backgroundColor: backdropColor,
               width: displayDimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
               height: displayDimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
             }
