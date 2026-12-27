@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { PaintBrush, Trash } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, PaintBrush, Trash } from '@phosphor-icons/react';
 import type {
   BookRecord,
   BookShelf,
@@ -112,6 +112,10 @@ export function StandingBookshelf({
   onDeleteCategory,
 }: StandingBookshelfProps) {
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
+  const [selectedDecor, setSelectedDecor] = useState<{
+    shelfKey: string;
+    decorIndex: number;
+  } | null>(null);
   const [confirmDeleteShelfKey, setConfirmDeleteShelfKey] = useState<string | null>(null);
   const [booksPerTier, setBooksPerTier] = useState<number>(12);
   const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
@@ -128,7 +132,11 @@ export function StandingBookshelf({
     const measure = () => {
       const width = el.getBoundingClientRect().width;
       if (width > 120) {
-        setBooksPerTier(Math.max(3, Math.floor((width - 220) / 52)));
+        setBooksPerTier(
+          width < 640
+            ? Math.max(4, Math.floor((width - 48) / 48))
+            : Math.max(3, Math.floor((width - 220) / 52)),
+        );
       }
     };
     measure();
@@ -167,15 +175,16 @@ export function StandingBookshelf({
   }, [books]);
 
   useEffect(() => {
-    if (!selectedBookId) return;
+    if (!selectedBookId && !selectedDecor) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSelectedBookId(null);
+        setSelectedDecor(null);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [selectedBookId]);
+  }, [selectedBookId, selectedDecor]);
 
   const spring = reduceMotion
     ? { duration: 0 }
@@ -266,6 +275,14 @@ export function StandingBookshelf({
             dragItem?.type === 'decor' &&
             dragItem.fromKey === group.key &&
             dragItem.decorIndex === decorIndex;
+          const isDecorSelected =
+            selectedDecor?.shelfKey === group.key &&
+            selectedDecor.decorIndex === decorIndex;
+          const rawSlot =
+            item.slot >= group.books.length || item.slot < 0 ? group.books.length : item.slot;
+          const canMoveLeft = rawSlot > 0;
+          const canMoveRight = rawSlot < group.books.length;
+
           return (
             <div
               key={`decor-${group.key}-${decorIndex}-${item.id}`}
@@ -275,6 +292,7 @@ export function StandingBookshelf({
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', `decor:${item.id}`);
                 setSelectedBookId(null);
+                setSelectedDecor(null);
                 setDragItem({
                   type: 'decor',
                   decorIndex,
@@ -283,12 +301,50 @@ export function StandingBookshelf({
                 });
               }}
               onDragEnd={clearDrag}
-              onClick={(e) => e.stopPropagation()}
-              title="Drag to move prop"
-              className={`shrink-0 self-end cursor-grab drop-shadow-[0_6px_4px_rgba(0,0,0,0.42)] transition-transform hover:-translate-y-[2px] active:cursor-grabbing ${
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedBookId(null);
+                setSelectedDecor((prev) =>
+                  prev?.shelfKey === group.key && prev.decorIndex === decorIndex
+                    ? null
+                    : { shelfKey: group.key, decorIndex },
+                );
+              }}
+              title="Tap or drag to move prop"
+              className={`relative shrink-0 self-end cursor-grab drop-shadow-[0_6px_4px_rgba(0,0,0,0.42)] transition-transform hover:-translate-y-[2px] active:cursor-grabbing ${
                 isBeingDragged ? 'opacity-45' : ''
-              }`}
+              } ${isDecorSelected ? 'z-30 -translate-y-[2px] ring-2 ring-[var(--primary)]/70 rounded-[6px]' : ''}`}
             >
+              {isDecorSelected && (
+                <div
+                  role="group"
+                  aria-label="Move prop"
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute -top-9 left-1/2 z-40 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] p-0.5 shadow-md"
+                >
+                  <button
+                    type="button"
+                    disabled={!canMoveLeft}
+                    aria-label="Move prop left"
+                    onClick={() => onMoveDecor(group.key, decorIndex, group.key, rawSlot - 1)}
+                    className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-30"
+                  >
+                    <CaretLeft size={14} weight="bold" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canMoveRight}
+                    aria-label="Move prop right"
+                    onClick={() => {
+                      const next = rawSlot + 1 >= group.books.length ? 999 : rawSlot + 1;
+                      onMoveDecor(group.key, decorIndex, group.key, next);
+                    }}
+                    className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-30"
+                  >
+                    <CaretRight size={14} weight="bold" />
+                  </button>
+                </div>
+              )}
               <ShelfDecorItem id={item.id} />
             </div>
           );
@@ -311,7 +367,7 @@ export function StandingBookshelf({
                     onClick={() => onCustomizeCategory(group.category)}
                     title={`Customize ${group.label} shelf`}
                     aria-label={`Customize ${group.label} shelf`}
-                    className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+                    className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:h-[30px] sm:w-[30px]"
                   >
                     <PaintBrush size={15} />
                   </button>
@@ -336,10 +392,10 @@ export function StandingBookshelf({
                           ? `Confirm delete ${group.label} shelf`
                           : `Delete ${group.label} shelf`
                       }
-                      className={`inline-flex h-[30px] items-center justify-center gap-1 rounded-[6px] transition-colors ${
+                      className={`inline-flex h-[34px] items-center justify-center gap-1 rounded-[6px] transition-colors sm:h-[30px] ${
                         isConfirmingDelete
                           ? 'bg-[var(--error-bg)] px-2 text-[11.5px] font-semibold text-[var(--error)]'
-                          : 'w-[30px] text-[var(--ink-muted)] hover:bg-[var(--error-bg)] hover:text-[var(--error)]'
+                          : 'w-[34px] text-[var(--ink-muted)] hover:bg-[var(--error-bg)] hover:text-[var(--error)] sm:w-[30px]'
                       }`}
                     >
                       <Trash size={15} />
@@ -414,6 +470,7 @@ export function StandingBookshelf({
                       aria-label={isSelected ? `Open ${book.title}` : `Show front cover of ${book.title}`}
                       onClick={(e) => {
                         e.stopPropagation();
+                        setSelectedDecor(null);
                         if (isSelected) {
                           onOpenBook(book);
                         } else {
@@ -538,7 +595,27 @@ export function StandingBookshelf({
                                 onMoveToCategory={onMoveToCategory}
                                 onExportNotes={onExportNotes}
                                 onDelete={onDeleteBook}
-                                surfaceClassName="!h-[26px] !w-[26px] bg-[var(--paper)]/92 text-[var(--ink)] shadow-sm backdrop-blur-sm"
+                                onMoveLeft={
+                                  bookIdx > 0
+                                    ? () =>
+                                        onReorderBook(
+                                          book.id,
+                                          group.category ? group.category.id : null,
+                                          bookIdx - 1,
+                                        )
+                                    : undefined
+                                }
+                                onMoveRight={
+                                  bookIdx < group.books.length - 1
+                                    ? () =>
+                                        onReorderBook(
+                                          book.id,
+                                          group.category ? group.category.id : null,
+                                          bookIdx + 1,
+                                        )
+                                    : undefined
+                                }
+                                surfaceClassName="!h-[34px] !w-[34px] bg-[var(--paper)]/92 text-[var(--ink)] shadow-sm backdrop-blur-sm sm:!h-[26px] sm:!w-[26px]"
                               />
                             </div>
                           )}
@@ -601,7 +678,10 @@ export function StandingBookshelf({
                       isShelfHovered ? 'ring-2 ring-inset ring-[var(--primary)]/60' : ''
                     }`}
                     style={{ backgroundColor: wood.back }}
-                    onClick={() => setSelectedBookId(null)}
+                    onClick={() => {
+                      setSelectedBookId(null);
+                      setSelectedDecor(null);
+                    }}
                     onDragOver={(e) => {
                       if (!dragItem) return;
                       e.preventDefault();
@@ -675,12 +755,12 @@ export function StandingBookshelf({
                     )}
 
                     <div
-                      className="relative flex min-h-[252px] flex-wrap items-end gap-[6px] overflow-visible px-10 pt-9 pb-[14px] sm:flex-nowrap sm:px-12"
+                      className="scrollbar-none relative flex min-h-[252px] flex-nowrap items-end gap-[6px] overflow-x-auto px-5 pt-10 pb-[18px] sm:overflow-visible sm:px-12 sm:pt-9 sm:pb-[14px]"
                       style={{ perspective: '1800px', perspectiveOrigin: '50% 32%' }}
                     >
                       {group.books.length === 0 ? (
                         <p className="self-center py-8 text-[13.5px] text-white/55">
-                          Empty shelf — drag a book here or move one from its menu.
+                          Empty shelf — move a book here from its menu or drag one in.
                         </p>
                       ) : (
                         leftRightItems
