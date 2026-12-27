@@ -8,7 +8,17 @@ Bookley ships offline-first with **zero hosting required**. All fonts, icons, il
 
 ### Prerequisites
 - Rust & Cargo (`rustc` + `cargo`)
-- `webkit2gtk-4.1`, `gtk+-3.0`, `pkg-config`
+- Ubuntu 24.04 / Debian build dependencies:
+  ```bash
+  sudo apt-get install -y \
+    build-essential \
+    pkg-config \
+    libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev \
+    librsvg2-dev \
+    libssl-dev \
+    patchelf
+  ```
 - Node.js `22+`
 
 ### Development
@@ -30,17 +40,17 @@ APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npm run tauri:build
 ```
 
 Generated bundles (with `LICENSE` embedded via `bundle.licenseFile`):
-- `src-tauri/target/release/bundle/appimage/Bookley_0.1.0_amd64.AppImage`
-- `src-tauri/target/release/bundle/deb/Bookley_0.1.0_amd64.deb`
+- `src-tauri/target/release/bundle/appimage/Bookley_0.1.1_amd64.AppImage`
+- `src-tauri/target/release/bundle/deb/Bookley_0.1.1_amd64.deb`
 
 To run the AppImage:
 ```bash
-chmod +x Bookley_0.1.0_amd64.AppImage && ./Bookley_0.1.0_amd64.AppImage
+chmod +x Bookley_0.1.1_amd64.AppImage && ./Bookley_0.1.1_amd64.AppImage
 ```
 
 To install the `.deb`:
 ```bash
-sudo dpkg -i Bookley_0.1.0_amd64.deb
+sudo apt install ./Bookley_0.1.1_amd64.deb
 ```
 
 PDFs are stored directly in `AppData/books/<bookId>.pdf` via `TauriFsStorageDriver` (`@tauri-apps/plugin-fs`).
@@ -67,7 +77,7 @@ appstreamcli validate --pedantic packaging/flatpak/app.bookley.reader.metainfo.x
 Build a local `.flatpak` bundle (after building `src-tauri/target/release/bookley` and installing `flatpak-builder` + GNOME 48 SDK):
 ```bash
 flatpak-builder --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/app.bookley.reader.yml
-flatpak build-bundle flatpak-repo Bookley_0.1.0_x86_64.flatpak app.bookley.reader
+flatpak build-bundle flatpak-repo Bookley_0.1.1_x86_64.flatpak app.bookley.reader
 ```
 
 ### Snap / Ubuntu App Center
@@ -125,13 +135,14 @@ node scripts/prepare-android.mjs
 Output: `android/app/build/outputs/apk/release/app-release.apk` (R8-minified and signed with the persistent release key at `~/.config/bookley/bookley-release.keystore`). Never commit `.keystore` or `keystore.env` files — keep an offline backup so future versions can upgrade in place without uninstalling.
 
 ### Versioned GitHub Releases
-Publishing a tagged release (`v0.2.0`, `v0.2.1`, etc.) triggers [.github/workflows/release.yml](../.github/workflows/release.yml), which builds Linux `.AppImage`/`.deb` and signed Android `.apk` (using the `ANDROID_KEYSTORE_*` GitHub Actions secrets), computes `SHA256SUMS.txt`, and publishes them on GitHub Releases:
+Publishing a tagged release (`v0.2.0`, `v0.2.1`, etc.) triggers [.github/workflows/release.yml](../.github/workflows/release.yml), which builds Linux `.AppImage`/`.deb` (plus `.AppImage.sig` and `latest.json`) and signed Android `.apk`, computes `SHA256SUMS.txt`, and publishes them on GitHub Releases:
 
-1. Bump `version` in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
-2. Add release notes under the new version in `CHANGELOG.md` and commit.
-3. Tag and push:
+1. Create a release branch from `main`, bump `version` in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `snap/snapcraft.yaml`, `packaging/flatpak/app.bookley.reader.metainfo.xml`, and `src/components/library/LicensesModal.tsx`, and add notes to `CHANGELOG.md`.
+2. Open a pull request against `main`, get it approved, and squash-merge it (because `main` is protected by the `Protect main branch` ruleset).
+3. Pull the merged `main`, then create and push the annotated release tag:
    ```bash
-   git tag v0.2.0 && git push origin main v0.2.0
+   git checkout main && git pull --ff-only origin main
+   git tag -a v0.2.0 -m "Bookley v0.2.0" && git push origin v0.2.0
    ```
 
 ### Android Storage & Plugins

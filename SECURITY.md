@@ -7,10 +7,13 @@ Bookley is designed to keep your reading library private by default:
 - **No accounts, telemetry, or analytics.** Bookley collects no usage data and operates without a backend server.
 - **Local storage only.** PDFs, custom covers, bookshelves, bookmarks, highlights, ink strokes, and notes are stored strictly on your device (`AppData/books/` on desktop, `Directory.Data/books/` on Android, OPFS/IndexedDB in browsers).
 - **Session-only PDF passwords.** Passwords entered for encrypted PDFs are kept only in memory for the current session and are never persisted to disk, IndexedDB, or backups.
-- **User-initiated network requests only.** Bookley makes outbound HTTPS requests exclusively when you explicitly trigger an in-app word or passage lookup:
-  - `https://api.dictionaryapi.dev` (Free Dictionary API)
-  - `https://en.wiktionary.org` (Wiktionary)
-  - `https://en.wikipedia.org` (Wikipedia)
+- **Limited outbound HTTPS requests only.** Bookley makes network requests strictly in two cases:
+  - **User-initiated lookups** (only when you explicitly look up a word or passage):
+    - `https://api.dictionaryapi.dev` (Free Dictionary API)
+    - `https://en.wiktionary.org` (Wiktionary)
+    - `https://en.wikipedia.org` (Wikipedia)
+  - **Read-only desktop auto-updater metadata check** (Linux Tauri builds only, sending no user data or identifiers):
+    - `https://github.com/LawObare/Bookley/releases/latest/download/latest.json` (signatures verified against the public key embedded in `src-tauri/tauri.conf.json`)
 - **HTML sanitization.** External lookup responses are sanitized before rendering in the lookup card.
 
 ## Desktop Hardening (Tauri v2)
