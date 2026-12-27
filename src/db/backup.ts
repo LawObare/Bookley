@@ -217,7 +217,10 @@ export async function importFullLibraryBackup(jsonText: string): Promise<{ merge
   };
 }
 
-export function triggerJsonDownload(filename: string, contents: string) {
+export async function triggerJsonDownload(
+  filename: string,
+  contents: string,
+): Promise<'shared' | 'saved' | 'downloaded'> {
   const browserDownload = () => {
     const blob = new Blob([contents], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -231,23 +234,48 @@ export function triggerJsonDownload(filename: string, contents: string) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  void (async () => {
-    try {
-      const { Capacitor } = await import('@capacitor/core');
-      if (Capacitor.isNativePlatform()) {
-        const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.isNativePlatform()) {
+      const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+      try {
         await Filesystem.writeFile({
           path: `Bookley/${filename}`,
           data: contents,
-          directory: Directory.Documents,
+          directory: Directory.Cache,
           encoding: Encoding.UTF8,
           recursive: true,
         });
-        return;
+        const { uri } = await Filesystem.getUri({
+          path: `Bookley/${filename}`,
+          directory: Directory.Cache,
+        });
+        const { Share } = await import('@capacitor/share');
+        const { value: canShare } = await Share.canShare();
+        if (canShare) {
+          await Share.share({
+            title: filename,
+            url: uri,
+            dialogTitle: 'Export Bookley backup',
+          });
+          return 'shared';
+        }
+      } catch {
+        // Fall through to Documents save if Share is cancelled or unavailable
       }
-    } catch {
-      // Fall back to standard browser download
+      await Filesystem.writeFile({
+        path: `Bookley/${filename}`,
+        data: contents,
+        directory: Directory.Documents,
+        encoding: Encoding.UTF8,
+        recursive: true,
+      });
+      return 'saved';
     }
-    browserDownload();
-  })();
+  } catch {
+    // Fall back to standard browser download
+  }
+
+  browserDownload();
+  return 'downloaded';
 }
