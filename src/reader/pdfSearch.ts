@@ -74,8 +74,9 @@ export async function extractBookPageTexts(
   const results: string[] = [];
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
     if (signal?.aborted) break;
+    let page: pdfjsLib.PDFPageProxy | null = null;
     try {
-      const page = await doc.getPage(pageNumber);
+      page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
       const parts: string[] = [];
       for (const item of content.items) {
@@ -86,6 +87,12 @@ export async function extractBookPageTexts(
       results.push(parts.join(' ').replace(/\s+/g, ' ').trim());
     } catch {
       results.push('');
+    } finally {
+      try {
+        page?.cleanup();
+      } catch {
+        // Ignore cleanup errors on destroyed documents
+      }
     }
   }
   return results;
