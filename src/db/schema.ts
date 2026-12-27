@@ -81,6 +81,8 @@ export interface NotePayload {
   y: number;
   /** Optional normalized box width (0..1 of page width) for publisher-style wrapping. */
   width?: number;
+  /** Optional normalized rect of the underlined word this note points back to. */
+  anchorRect?: NormalizedRect;
   size: NoteSize;
   font?: NoteFontId;
   tiltDeg: number;
