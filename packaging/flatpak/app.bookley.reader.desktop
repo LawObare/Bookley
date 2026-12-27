@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Bookley
+GenericName=PDF Book Reader
+Comment=Offline-first personal PDF book reader and customizable library
+Exec=bookley %U
+Icon=app.bookley.reader
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+Keywords=pdf;book;reader;library;ebook;notes;annotations;
+StartupWMClass=bookley
+StartupNotify=true
