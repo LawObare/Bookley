@@ -13,6 +13,7 @@ import {
   computeScaledNoteFontPx,
   deterministicNoteTilt,
   eraseInkPoints,
+  expandWordBoundsInText,
   FOUNTAIN_INKS,
   getHighlightOpacity,
   getNoteFontFamily,
@@ -282,5 +283,22 @@ describe('annotationUtils', () => {
 
     // Directly overlapping anchor should suppress tiny tangled micro-arrow
     expect(buildHandArrowPath(anchor, { x: 0.35, y: 0.39 }, 'arrow-close', 1200)).toBeNull();
+  });
+
+  it('smartly snaps partial-word selections to whole words without bleeding into neighbors', () => {
+    const snap = (text: string, sub: string) => {
+      const idx = text.indexOf(sub);
+      const { start, end } = expandWordBoundsInText(text, idx, idx + sub.length);
+      return text.slice(start, end);
+    };
+
+    expect(snap('publishers revel in', 'evel')).toBe('revel');
+    expect(snap('Getting Started with JavaScript.', 'etting Started with Jav')).toBe(
+      'Getting Started with JavaScript',
+    );
+    expect(snap('JavaScript objects.', 'bjects')).toBe('objects');
+    expect(snap('publishers revel in', ' revel ')).toBe('revel');
+    expect(snap('server-side code', 'er-sid')).toBe('server-side');
+    expect(snap("JavaScript's role", "vaScript'")).toBe("JavaScript's");
   });
 });
