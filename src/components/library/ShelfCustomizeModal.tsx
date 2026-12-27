@@ -39,6 +39,17 @@ export function ShelfCustomizeModal({
     setNameDraft(categoryName ?? '');
   }, [categoryName]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const commitName = () => {
     if (!onRenameCategory) return;
     const trimmed = nameDraft.trim();
