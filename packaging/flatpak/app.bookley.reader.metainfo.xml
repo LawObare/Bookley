@@ -46,6 +46,18 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.1" date="2026-12-27">
+      <description>
+        <p>Mobile reader and bookshelf overhaul, desktop auto-updater, smoother page turns, and zero-flash zoom transitions.</p>
+        <ul>
+          <li>Native 60fps mobile pinch-to-zoom anchored to the active page with permanent zoom-level page navigation</li>
+          <li>Direct touch-sweep highlighting and markups, keyboard-docked mobile note composer, and restored Grabfold page flips</li>
+          <li>Bounded page bitmap cache and pre-rendered neighbor flips eliminating zoom blackout flashes and swipe stutter</li>
+          <li>Measured lookup-note arrow clearance, hidden resting note resize bars, and responsive mobile bookshelf tier wrapping</li>
+          <li>Silent Tauri v2 desktop auto-updater and Flatpak/Snapcraft packaging support</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-27">
       <description>
         <p>Initial release featuring customizable 3D bookshelves, Grabfold page turns, handwritten notes, highlights, zero-key lookup, and offline local storage.</p>
