@@ -4,7 +4,7 @@
   <p><strong>Offline-first personal PDF book reader and customizable 3D library for Linux desktop and Android.</strong></p>
   <p>Zero accounts. Zero cloud hosting. Zero telemetry. Your books, shelves, and annotations stay strictly on your device.</p>
   <p>
-    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.1)</strong></a>
+    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.2)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="#installation-and-upgrading">Install</a>
     &nbsp;&middot;&nbsp;
@@ -124,26 +124,26 @@ Pre-built installables for every release are published on the [GitHub Releases](
 
 The AppImage is portable, requires no root access, and includes Bookley's silent in-place auto-updater backed by signed `latest.json` manifests.
 
-1. Download **`Bookley_0.1.1_amd64.AppImage`** from the [v0.1.1 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.1).
+1. Download **`Bookley_0.1.2_amd64.AppImage`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2).
 2. Make it executable and launch it:
    ```bash
-   chmod +x Bookley_0.1.1_amd64.AppImage
-   ./Bookley_0.1.1_amd64.AppImage
+   chmod +x Bookley_0.1.2_amd64.AppImage
+   ./Bookley_0.1.2_amd64.AppImage
    ```
 
 > **Note for Ubuntu 24.04+ / systems without FUSE 2:** If the AppImage complains about `libfuse.so.2`, install `libfuse2t64` (`sudo apt install libfuse2t64`) or run it directly with:
 > ```bash
-> ./Bookley_0.1.1_amd64.AppImage --appimage-extract-and-run
+> ./Bookley_0.1.2_amd64.AppImage --appimage-extract-and-run
 > ```
 
 Future updates are checked quietly on launch and via **Check for updates** in the Library footer.
 
 ### Linux Desktop — Debian / Ubuntu (`.deb`)
 
-1. Download **`Bookley_0.1.1_amd64.deb`** from the [v0.1.1 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.1).
+1. Download **`Bookley_0.1.2_amd64.deb`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2).
 2. Install it from your terminal using `apt` (this automatically resolves system library dependencies instead of opening the package in Archive Manager):
    ```bash
-   sudo apt install ./Bookley_0.1.1_amd64.deb
+   sudo apt install ./Bookley_0.1.2_amd64.deb
    ```
 
 To upgrade later, download the newer `.deb` and run the same command. Your library and annotations are preserved in your user data directory.
@@ -154,7 +154,7 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Android (`.apk`)
 
-1. Download **`Bookley_0.1.1_android.apk`** from the [v0.1.1 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.1) directly on your Android device (Android 8.0 / API 26 or newer).
+1. Download **`Bookley_0.1.2_android.apk`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2) directly on your Android device (Android 8.0 / API 26 or newer).
 2. Open the downloaded file. If prompted, allow your browser or file manager to install unknown apps, then confirm installation.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
@@ -205,7 +205,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - **Grabfold Physics:** Turn pages with **Soft Fold** (default DOM fold) or optional **3D Curl** (GPU WebGL), plus an optional subtle page-turn rustle sound (disabled by default).
 - **Spread and Single-Page Layouts:** Read in classic two-page spread or single-page layout on desktop, while phones and compact landscape viewports automatically stay in single-page mode.
 - **Zero-Flash Zoom and Smooth Swipes:** A bounded LRU page bitmap cache (`sharedPageBitmapCache`) blits cached frames synchronously on frame 1 alongside double-buffered offscreen canvas rendering and paper-matched backdrops — eliminating dark/blackout flashes when zooming. Background neighbor page pre-rendering and active-flip render deferral keep fast swipes smooth.
-- **Outline, Search, and Bookmarks:** Navigate embedded PDF tables of contents, run lazy full-book text search (`Ctrl/Cmd + F`), and toggle bookmarks with a cloth ribbon indicator.
+- **Outline, Search, and Bookmarks:** Navigate embedded PDF tables of contents, run lazy full-book text search (`Ctrl/Cmd + F`), and toggle named bookmarks with a cloth ribbon indicator (rename them anytime from the ribbon popover or inline inside the Bookmarks panel).
 - **Reading Themes:** Pair Light and Dark UI themes with *Original* (true-to-color illustrations), *Sepia*, or *Smart* dark-paper modes.
 
 ### Handwritten Notes, Highlights, Markups, Pen, and Eraser
