@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpenText,
+  CaretDown,
+  CaretRight,
   Copy,
   MagnifyingGlass,
   NotePencil,
@@ -13,6 +15,8 @@ import {
 import {
   fetchWikipediaSummary,
   performWebLookup,
+  rankDictionaryForContext,
+  type LookupContext,
   type WebLookupResult,
   type WikiSummary,
 } from './webLookup';
@@ -126,6 +130,7 @@ export function SelectionContextMenu({
 interface SelectionLookupPopoverProps {
   query: string;
   anchorRect: SelectionRect;
+  context?: LookupContext;
   canInsertNote: boolean;
   onInsertNote?: (shortText: string) => void;
   onClose: () => void;
@@ -143,6 +148,7 @@ function trimForNote(text: string): string {
 export function SelectionLookupPopover({
   query,
   anchorRect,
+  context,
   canInsertNote,
   onInsertNote,
   onClose,
@@ -153,13 +159,19 @@ export function SelectionLookupPopover({
   const [result, setResult] = useState<WebLookupResult | null>(null);
   const [detailWiki, setDetailWiki] = useState<WikiSummary | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [showOtherMeanings, setShowOtherMeanings] = useState(false);
 
   const activeQuery = history[history.length - 1] ?? query;
 
   useEffect(() => {
     setHistory([query]);
     setDetailWiki(null);
+    setShowOtherMeanings(false);
   }, [query]);
+
+  useEffect(() => {
+    setShowOtherMeanings(false);
+  }, [activeQuery]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -259,6 +271,14 @@ export function SelectionLookupPopover({
       setHistory((prev) => prev.slice(0, -1));
     }
   };
+
+  const rankedDict = useMemo(() => {
+    if (!result?.dictionary) return null;
+    return rankDictionaryForContext(
+      result.dictionary,
+      history.length === 1 ? context : undefined,
+    );
+  }, [result, history.length, context]);
 
   const displayedWiki = detailWiki ?? result?.wikiSummary ?? null;
   const remainingWikiHits =
@@ -392,57 +412,176 @@ export function SelectionLookupPopover({
                   </div>
 
                   <div className="mt-2.5 space-y-3">
-                    {result.dictionary.meanings.map((meaning) => (
-                      <div key={meaning.partOfSpeech}>
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
-                          {meaning.partOfSpeech}
-                        </p>
-                        <ol className="mt-1 space-y-2">
-                          {meaning.definitions.map((def, idx) => (
-                            <li
-                              key={`${meaning.partOfSpeech}-${idx}`}
-                              className="flex items-start justify-between gap-2"
-                            >
-                              <div className="min-w-0 flex-1 leading-snug">
-                                <p className="text-[13px] text-[var(--ink)]">{def.definition}</p>
-                                {def.example && (
-                                  <p className="mt-0.5 text-[12px] italic text-[var(--ink-muted)]">
-                                    “{def.example}”
-                                  </p>
-                                )}
-                              </div>
-                              {canInsertNote && onInsertNote && (
-                                <button
-                                  type="button"
-                                  title="Add as note above selection"
-                                  aria-label="Add definition as note"
-                                  onClick={() => onInsertNote(trimForNote(def.definition))}
-                                  className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
-                                >
-                                  <NotePencil size={14} />
-                                </button>
+                    {rankedDict?.bestMatch ? (
+                      <>
+                        <div className="border-l-2 border-[var(--primary)] pl-2.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
+                            {rankedDict.bestMatch.partOfSpeech}
+                            <span className="font-normal normal-case tracking-normal text-[var(--ink-muted)]">
+                              {' '}· {rankedDict.bestMatch.reason ?? 'In this context'}
+                            </span>
+                          </p>
+                          <div className="mt-1 flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1 leading-snug">
+                              <p className="text-[13.5px] font-medium text-[var(--ink)]">
+                                {rankedDict.bestMatch.definition}
+                              </p>
+                              {rankedDict.bestMatch.example && (
+                                <p className="mt-0.5 text-[12px] italic text-[var(--ink-muted)]">
+                                  “{rankedDict.bestMatch.example}”
+                                </p>
                               )}
-                            </li>
-                          ))}
-                        </ol>
-
-                        {meaning.synonyms.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                            <span className="text-[11px] text-[var(--ink-muted)]">Similar:</span>
-                            {meaning.synonyms.map((syn) => (
+                            </div>
+                            {canInsertNote && onInsertNote && (
                               <button
-                                key={syn}
                                 type="button"
-                                onClick={() => setHistory((prev) => [...prev, syn])}
-                                className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                                title="Add as note above selection"
+                                aria-label="Add definition as note"
+                                onClick={() =>
+                                  onInsertNote(trimForNote(rankedDict.bestMatch!.definition))
+                                }
+                                className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
                               >
-                                {syn}
+                                <NotePencil size={14} />
                               </button>
-                            ))}
+                            )}
+                          </div>
+                          {rankedDict.bestMatch.synonyms.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              <span className="text-[11px] text-[var(--ink-muted)]">Similar:</span>
+                              {rankedDict.bestMatch.synonyms.map((syn) => (
+                                <button
+                                  key={syn}
+                                  type="button"
+                                  onClick={() => setHistory((prev) => [...prev, syn])}
+                                  className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                                >
+                                  {syn}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {rankedDict.otherCount > 0 && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setShowOtherMeanings((open) => !open)}
+                              aria-expanded={showOtherMeanings}
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                            >
+                              {showOtherMeanings ? (
+                                <CaretDown size={13} aria-hidden="true" />
+                              ) : (
+                                <CaretRight size={13} aria-hidden="true" />
+                              )}
+                              <span>
+                                {showOtherMeanings
+                                  ? 'Hide other meanings'
+                                  : `Show ${rankedDict.otherCount} other ${rankedDict.otherCount === 1 ? 'meaning' : 'meanings'}`}
+                              </span>
+                            </button>
+
+                            {showOtherMeanings && (
+                              <div className="mt-2.5 space-y-3 border-t border-[var(--border)] pt-2.5">
+                                {rankedDict.otherMeanings.map((meaning) => (
+                                  <div key={meaning.partOfSpeech}>
+                                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+                                      {meaning.partOfSpeech}
+                                    </p>
+                                    <ol className="mt-1 space-y-2">
+                                      {meaning.definitions.map((def, idx) => (
+                                        <li
+                                          key={`${meaning.partOfSpeech}-${idx}`}
+                                          className="flex items-start justify-between gap-2"
+                                        >
+                                          <div className="min-w-0 flex-1 leading-snug">
+                                            <p className="text-[12.5px] text-[var(--ink-secondary)]">
+                                              {def.definition}
+                                            </p>
+                                            {def.example && (
+                                              <p className="mt-0.5 text-[11.5px] italic text-[var(--ink-muted)]">
+                                                “{def.example}”
+                                              </p>
+                                            )}
+                                          </div>
+                                          {canInsertNote && onInsertNote && (
+                                            <button
+                                              type="button"
+                                              title="Add as note above selection"
+                                              aria-label="Add definition as note"
+                                              onClick={() =>
+                                                onInsertNote(trimForNote(def.definition))
+                                              }
+                                              className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
+                                            >
+                                              <NotePencil size={14} />
+                                            </button>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ol>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
-                      </div>
-                    ))}
+                      </>
+                    ) : (
+                      result.dictionary.meanings.map((meaning) => (
+                        <div key={meaning.partOfSpeech}>
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
+                            {meaning.partOfSpeech}
+                          </p>
+                          <ol className="mt-1 space-y-2">
+                            {meaning.definitions.map((def, idx) => (
+                              <li
+                                key={`${meaning.partOfSpeech}-${idx}`}
+                                className="flex items-start justify-between gap-2"
+                              >
+                                <div className="min-w-0 flex-1 leading-snug">
+                                  <p className="text-[13px] text-[var(--ink)]">{def.definition}</p>
+                                  {def.example && (
+                                    <p className="mt-0.5 text-[12px] italic text-[var(--ink-muted)]">
+                                      “{def.example}”
+                                    </p>
+                                  )}
+                                </div>
+                                {canInsertNote && onInsertNote && (
+                                  <button
+                                    type="button"
+                                    title="Add as note above selection"
+                                    aria-label="Add definition as note"
+                                    onClick={() => onInsertNote(trimForNote(def.definition))}
+                                    className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
+                                  >
+                                    <NotePencil size={14} />
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+
+                          {meaning.synonyms.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                              <span className="text-[11px] text-[var(--ink-muted)]">Similar:</span>
+                              {meaning.synonyms.map((syn) => (
+                                <button
+                                  key={syn}
+                                  type="button"
+                                  onClick={() => setHistory((prev) => [...prev, syn])}
+                                  className="rounded-[4px] border border-[var(--border)] bg-[var(--canvas)] px-1.5 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                                >
+                                  {syn}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
                   </div>
                 </section>
               )}
