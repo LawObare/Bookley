@@ -433,6 +433,226 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+const WORD_CHAR_RE = /[\p{L}\p{N}'’-]/u;
+const OUTER_APOS_HYPHEN_RE = /['’-]/;
+
+export function isWordChar(ch: string): boolean {
+  return ch.length > 0 && WORD_CHAR_RE.test(ch);
+}
+
+/**
+ * Expands a partial-word text selection `(rawStart, rawEnd)` to full word boundaries
+ * without bleeding across whitespace into neighboring words or swallowing outer punctuation.
+ */
+export function expandWordBoundsInText(
+  text: string,
+  rawStart: number,
+  rawEnd: number,
+): { start: number; end: number } {
+  let start = Math.max(0, Math.min(text.length, rawStart));
+  let end = Math.max(0, Math.min(text.length, rawEnd));
+  if (start >= end) return { start, end };
+
+  while (start < end && /\s/.test(text[start])) start += 1;
+  while (end > start && /\s/.test(text[end - 1])) end -= 1;
+  if (start >= end) return { start: rawStart, end: rawEnd };
+
+  while (start > 0 && isWordChar(text[start]) && isWordChar(text[start - 1])) {
+    start -= 1;
+  }
+  while (end < text.length && isWordChar(text[end - 1]) && isWordChar(text[end])) {
+    end += 1;
+  }
+  while (start < end - 1 && OUTER_APOS_HYPHEN_RE.test(text[start])) {
+    start += 1;
+  }
+  while (end > start + 1 && OUTER_APOS_HYPHEN_RE.test(text[end - 1])) {
+    end -= 1;
+  }
+  return { start, end };
+}
+
+function collectTextNodes(root: Node): Text[] {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let cur = walker.nextNode();
+  while (cur) {
+    nodes.push(cur as Text);
+    cur = walker.nextNode();
+  }
+  return nodes;
+}
+
+function hasBreakBetween(a: Node, b: Node): boolean {
+  const range = document.createRange();
+  try {
+    range.setStartAfter(a);
+    range.setEndBefore(b);
+    return range.cloneContents().querySelector('br') !== null;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Clones `range` and smartly snaps its start/end to full word boundaries,
+ * including words split across adjacent PDF.js text spans (never crossing `<br>` or whitespace).
+ */
+export function expandRangeToWholeWords(range: Range, boundaryRoot?: Element | null): Range {
+  const cloned = range.cloneRange();
+  if (cloned.collapsed) return cloned;
+
+  const root: Node = boundaryRoot ?? cloned.commonAncestorContainer;
+  const textNodes = collectTextNodes(root);
+  if (textNodes.length === 0) return cloned;
+
+  const resolveTextNode = (
+    container: Node,
+    offset: number,
+    isStart: boolean,
+  ): { node: Text; offset: number } | null => {
+    if (container.nodeType === Node.TEXT_NODE) {
+      return {
+        node: container as Text,
+        offset: Math.max(0, Math.min((container as Text).length, offset)),
+      };
+    }
+    const child = container.childNodes[isStart ? offset : Math.max(0, offset - 1)];
+    if (child) {
+      const inner = collectTextNodes(child);
+      if (inner.length > 0) {
+        const picked = isStart ? inner[0] : inner[inner.length - 1];
+        return { node: picked, offset: isStart ? 0 : picked.length };
+      }
+    }
+    const matching = textNodes.filter((n) => container.contains(n));
+    if (matching.length === 0) return null;
+    const picked = isStart ? matching[0] : matching[matching.length - 1];
+    return { node: picked, offset: isStart ? 0 : picked.length };
+  };
+
+  const startPos = resolveTextNode(cloned.startContainer, cloned.startOffset, true);
+  const endPos = resolveTextNode(cloned.endContainer, cloned.endOffset, false);
+  if (!startPos || !endPos) return cloned;
+
+  let startIdx = textNodes.indexOf(startPos.node);
+  let endIdx = textNodes.indexOf(endPos.node);
+  if (startIdx < 0 || endIdx < 0 || startIdx > endIdx) return cloned;
+
+  let startOff = startPos.offset;
+  let endOff = endPos.offset;
+
+  // Trim leading whitespace without jumping past endPos
+  while (startIdx < endIdx || (startIdx === endIdx && startOff < endOff)) {
+    const t = textNodes[startIdx].textContent ?? '';
+    if (startOff >= t.length) {
+      if (startIdx === endIdx) break;
+      startIdx += 1;
+      startOff = 0;
+      continue;
+    }
+    if (!/\s/.test(t[startOff])) break;
+    startOff += 1;
+  }
+
+  // Trim trailing whitespace without jumping before startPos
+  while (endIdx > startIdx || (endIdx === startIdx && endOff > startOff)) {
+    const t = textNodes[endIdx].textContent ?? '';
+    if (endOff <= 0) {
+      if (endIdx === startIdx) break;
+      endIdx -= 1;
+      endOff = (textNodes[endIdx].textContent ?? '').length;
+      continue;
+    }
+    if (!/\s/.test(t[endOff - 1])) break;
+    endOff -= 1;
+  }
+
+  // Expand start backward within startNode and across adjacent split spans
+  while (true) {
+    const t = textNodes[startIdx].textContent ?? '';
+    while (
+      startOff > 0 &&
+      startOff < t.length &&
+      isWordChar(t[startOff]) &&
+      isWordChar(t[startOff - 1])
+    ) {
+      startOff -= 1;
+    }
+    if (
+      startOff === 0 &&
+      startIdx > 0 &&
+      t.length > 0 &&
+      isWordChar(t[0]) &&
+      !hasBreakBetween(textNodes[startIdx - 1], textNodes[startIdx])
+    ) {
+      const prevT = textNodes[startIdx - 1].textContent ?? '';
+      if (prevT.length > 0 && isWordChar(prevT[prevT.length - 1])) {
+        startIdx -= 1;
+        startOff = prevT.length - 1;
+        continue;
+      }
+    }
+    break;
+  }
+
+  // Expand end forward within endNode and across adjacent split spans
+  while (true) {
+    const t = textNodes[endIdx].textContent ?? '';
+    while (
+      endOff > 0 &&
+      endOff < t.length &&
+      isWordChar(t[endOff - 1]) &&
+      isWordChar(t[endOff])
+    ) {
+      endOff += 1;
+    }
+    if (
+      endOff === t.length &&
+      endIdx < textNodes.length - 1 &&
+      t.length > 0 &&
+      isWordChar(t[t.length - 1]) &&
+      !hasBreakBetween(textNodes[endIdx], textNodes[endIdx + 1])
+    ) {
+      const nextT = textNodes[endIdx + 1].textContent ?? '';
+      if (nextT.length > 0 && isWordChar(nextT[0])) {
+        endIdx += 1;
+        endOff = 1;
+        continue;
+      }
+    }
+    break;
+  }
+
+  // Strip stray outer hyphens/apostrophes
+  {
+    const t = textNodes[startIdx].textContent ?? '';
+    while (
+      startOff < (startIdx === endIdx ? endOff - 1 : t.length) &&
+      OUTER_APOS_HYPHEN_RE.test(t[startOff])
+    ) {
+      startOff += 1;
+    }
+  }
+  {
+    const t = textNodes[endIdx].textContent ?? '';
+    while (
+      endOff > (startIdx === endIdx ? startOff + 1 : 0) &&
+      OUTER_APOS_HYPHEN_RE.test(t[endOff - 1])
+    ) {
+      endOff -= 1;
+    }
+  }
+
+  try {
+    cloned.setStart(textNodes[startIdx], startOff);
+    cloned.setEnd(textNodes[endIdx], endOff);
+  } catch {
+    return range.cloneRange();
+  }
+  return cloned;
+}
+
 export function normalizeDomRects(
   clientRects: ArrayLike<Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>>,
   containerRect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>,
