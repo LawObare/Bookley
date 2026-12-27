@@ -240,10 +240,21 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   } | null>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
+
+  const findActivePageElement = useCallback((stage: HTMLElement | null): Element | null => {
+    if (!stage) return mobilePageTransformRef.current;
+    const exact = stage.querySelector(`[data-page-canvas="${currentPageRef.current}"]`);
+    if (exact && exact.getBoundingClientRect().width > 10) return exact;
+    const first = stage.querySelector('[data-page-canvas]');
+    if (first && first.getBoundingClientRect().width > 10) return first;
+    return mobilePageTransformRef.current;
+  }, []);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
@@ -511,7 +522,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     const anchor = pendingZoomAnchorRef.current;
     if (!anchor) return;
     pendingZoomAnchorRef.current = null;
-    const pageEl = stage.querySelector('[data-page-canvas]') ?? wrap;
+    const pageEl = findActivePageElement(stage);
     if (!pageEl) return;
     const stageRect = stage.getBoundingClientRect();
     const pageRect = pageEl.getBoundingClientRect();
@@ -529,7 +540,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     });
     stage.scrollLeft = scrollLeft;
     stage.scrollTop = scrollTop;
-  }, [zoom]);
+  }, [zoom, findActivePageElement]);
 
   const commitZoomAtPoint = useCallback(
     (
@@ -550,14 +561,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return;
       }
       const stage = stageRef.current;
-      const pageEl = stage?.querySelector('[data-page-canvas]') ?? mobilePageTransformRef.current;
+      const pageEl = findActivePageElement(stage);
       if (stage && pageEl) {
         const stageRect = stage.getBoundingClientRect();
         const pageRect = pageEl.getBoundingClientRect();
         const fx = focalClientX ?? stageRect.left + stageRect.width / 2;
         const fy = focalClientY ?? stageRect.top + stageRect.height / 2;
-        const u = (fx - pageRect.left) / Math.max(1, pageRect.width);
-        const v = (fy - pageRect.top) / Math.max(1, pageRect.height);
+        const u = Math.max(0, Math.min(1, (fx - pageRect.left) / Math.max(1, pageRect.width)));
+        const v = Math.max(0, Math.min(1, (fy - pageRect.top) / Math.max(1, pageRect.height)));
         pendingZoomAnchorRef.current = {
           u,
           v,
@@ -567,7 +578,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       }
       setZoom(clamped);
     },
-    [],
+    [findActivePageElement],
   );
 
   // Persist reading progress quietly in Dexie
@@ -629,7 +640,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       bookHandleRef.current?.book?.cancelDrag();
       const startMidX = (t0.clientX + t1.clientX) / 2;
       const startMidY = (t0.clientY + t1.clientY) / 2;
-      const pageEl = el.querySelector('[data-page-canvas]') ?? mobilePageTransformRef.current;
+      const pageEl = findActivePageElement(el);
       const pageRectAtStart = pageEl ? pageEl.getBoundingClientRect() : el.getBoundingClientRect();
       const wrapRect = mobilePageTransformRef.current?.getBoundingClientRect() ?? pageRectAtStart;
 
@@ -677,8 +688,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return;
       }
       const stageRect = el.getBoundingClientRect();
-      const u = (p.startMidX - p.pageRectAtStart.left) / Math.max(1, p.pageRectAtStart.width);
-      const v = (p.startMidY - p.pageRectAtStart.top) / Math.max(1, p.pageRectAtStart.height);
+      const u = Math.max(
+        0,
+        Math.min(1, (p.startMidX - p.pageRectAtStart.left) / Math.max(1, p.pageRectAtStart.width)),
+      );
+      const v = Math.max(
+        0,
+        Math.min(1, (p.startMidY - p.pageRectAtStart.top) / Math.max(1, p.pageRectAtStart.height)),
+      );
       pendingZoomAnchorRef.current = {
         u,
         v,
@@ -816,7 +833,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, [isMobile, commitZoomAtPoint]);
+  }, [isMobile, commitZoomAtPoint, findActivePageElement]);
 
   const handleScrub = useCallback(
     (targetPage: number) => {
@@ -1854,7 +1871,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           isMobile
             ? `relative flex flex-1 ${
                 zoom > 1
-                  ? 'items-start justify-start overflow-auto px-3 pt-[calc(64px+env(safe-area-inset-top,0px))] pb-[calc(124px+env(safe-area-inset-bottom,0px))]'
+                  ? 'items-start justify-start overflow-auto'
                   : 'items-center justify-center overflow-hidden px-1.5 pt-[calc(54px+env(safe-area-inset-top,0px))] pb-[calc(102px+env(safe-area-inset-bottom,0px))]'
               }`
             : `relative flex flex-1 ${
@@ -2025,10 +2042,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </div>
         ) : isMobile ? (
           /* Zoomed native 2D inertial pan stage on mobile (keeps zoom controls & < > buttons) */
-          <div className="relative m-auto flex">
+          <div className="inline-flex min-h-full min-w-full px-3 pt-[calc(64px+env(safe-area-inset-top,0px))] pb-[calc(124px+env(safe-area-inset-bottom,0px))]">
             <div
               ref={mobilePageTransformRef}
-              className="relative flex rounded-[4px] shadow-[0_14px_34px_rgba(35,26,29,0.18),0_2px_6px_rgba(35,26,29,0.08)]"
+              className="relative m-auto flex rounded-[4px] shadow-[0_14px_34px_rgba(35,26,29,0.18),0_2px_6px_rgba(35,26,29,0.08)]"
             >
               <PdfPageCanvas
                 key="mobile-zoomed-page"
@@ -2037,6 +2054,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 pageNumber={currentPage}
                 maxWidth={mobileMaxWidth}
                 maxHeight={mobileMaxHeight}
+                fallbackRatio={pageRatio}
                 zoom={zoom}
                 isDark={theme === 'dark'}
                 darkPaperMode={darkPaperMode}
@@ -2128,6 +2146,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                   pageNumber={pNum}
                   maxWidth={zoomedMaxWidth}
                   maxHeight={zoomedMaxHeight}
+                  fallbackRatio={pageRatio}
                   zoom={zoom}
                   isDark={theme === 'dark'}
                   darkPaperMode={darkPaperMode}
