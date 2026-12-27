@@ -79,9 +79,11 @@ import {
   getPrefetchWindow,
   getPrevPage,
   getVisiblePages,
+  isCompactViewport,
   LruCache,
 } from './readerUtils';
 import {
+  SelectionApplyButton,
   SelectionContextMenu,
   SelectionLookupButton,
   SelectionLookupPopover,
@@ -147,8 +149,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [redoStack, setRedoStack] = useState<AnnotationRecord[][]>([]);
 
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+    typeof window !== 'undefined'
+      ? isCompactViewport(window.innerWidth, window.innerHeight)
+      : false,
   );
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [readerNotice, setReaderNotice] = useState<{
+    message: string;
+    isError?: boolean;
+  } | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1440,
   );
@@ -214,6 +223,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     scrollLeft: number;
     scrollTop: number;
   } | null>(null);
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
+  const tapStartRef = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 640,
@@ -285,14 +302,50 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     }
   }, [pageTurnSound]);
 
-  // Track responsive viewport breakpoint (< 768px forces single-page) and width
+  // Track responsive viewport breakpoint (phones stay single-page in portrait AND landscape)
   useEffect(() => {
     const onResize = () => {
-      setIsMobile(window.innerWidth < 768);
+      setIsMobile(isCompactViewport(window.innerWidth, window.innerHeight));
       setViewportWidth(window.innerWidth);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Auto-restore immersive reader chrome whenever an overlay, tool, or zoom activates
+  useEffect(() => {
+    if (
+      !isMobile ||
+      activeTool !== 'read' ||
+      zoom > 1 ||
+      showSearch ||
+      showSettings ||
+      Boolean(mobileSheetTab) ||
+      Boolean(lookupState)
+    ) {
+      setChromeHidden(false);
+    }
+  }, [isMobile, activeTool, zoom, showSearch, showSettings, mobileSheetTab, lookupState]);
+
+  // Prevent native browser pinch-zoom inside the stage so our custom pinch handler runs smoothly
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onTouchMove);
+  }, []);
+
+  // Clear pending tap / notice timers on unmount
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current !== null) clearTimeout(singleTapTimerRef.current);
+      if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
+    };
   }, []);
 
   // Observe reader stage size for crisp zoomed rendering and WebGL textures
@@ -374,10 +427,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     textureCacheRef.current.clear();
   }, [theme, darkPaperMode, effectiveLayout]);
 
-  // Pre-warm neighboring pages in the LRU cache for smooth turning
+  // Pre-warm neighboring pages in the LRU cache for smooth turning (smaller radius on mobile)
   useEffect(() => {
     if (!pdfDoc) return;
-    const neighbors = getPrefetchWindow(visiblePages, pageCount, 2);
+    const neighbors = getPrefetchWindow(visiblePages, pageCount, isMobile ? 1 : 2);
     for (const p of neighbors) {
       if (!pageCacheRef.current.get(p)) {
         void pdfDoc
@@ -386,7 +439,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           .catch(() => {});
       }
     }
-  }, [pdfDoc, visiblePages, pageCount]);
+  }, [pdfDoc, visiblePages, pageCount, isMobile]);
 
   // Lazily extract PDF text the first time the user opens Ctrl+F search
   useEffect(() => {
@@ -486,6 +539,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [searchMatches, handleScrub],
   );
 
+  const showReaderNotice = useCallback((message: string, isError = false) => {
+    setReaderNotice({ message, isError });
+    if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setReaderNotice(null);
+    }, 2800);
+  }, []);
+
   const handleExportNotes = useCallback(async () => {
     try {
       const json = await exportBookNotes(book.id);
@@ -494,11 +556,16 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '') || 'book';
-      triggerJsonDownload(`${slug}.bookley.json`, json);
+      const outcome = await triggerJsonDownload(`${slug}.bookley.json`, json);
+      if (outcome === 'saved') {
+        showReaderNotice('Notes saved to Documents/Bookley.');
+      } else if (outcome === 'downloaded') {
+        showReaderNotice('Notes exported.');
+      }
     } catch {
-      // Quietly ignore export failure
+      showReaderNotice('Could not export notes.', true);
     }
-  }, [book.id, book.title]);
+  }, [book.id, book.title, showReaderNotice]);
 
   const readPageSelection = useCallback((snapToWords = false): PageSelectionPayload | null => {
     const selection = window.getSelection();
@@ -619,11 +686,18 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     setSelectionMenu(null);
     setFloatingSelection(null);
     setLookupState(null);
+    if (singleTapTimerRef.current !== null) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
   }, [currentPage]);
 
-  // Unified floating magnifying-glass lookup button & smart whole-word snapping in Read mode
+  // Unified floating lookup icon (Read) & touch apply pill (Highlight/Markup)
   useEffect(() => {
-    if (activeTool !== 'read') {
+    const wantsFloatingSelection =
+      activeTool === 'read' ||
+      (isMobile && (activeTool === 'highlight' || activeTool === 'markup'));
+    if (!wantsFloatingSelection) {
       setFloatingSelection(null);
       return;
     }
@@ -634,8 +708,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     const onPointerUp = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest('[data-note-editor]')) return;
       if (pointerTimer !== null) clearTimeout(pointerTimer);
+      // Only auto-snap on mouse release so Android selection handles are never fought
+      const shouldSnap = e.pointerType === 'mouse' && activeTool === 'read';
       pointerTimer = setTimeout(() => {
-        setFloatingSelection(readPageSelection(true));
+        setFloatingSelection(readPageSelection(shouldSnap));
       }, 10);
     };
 
@@ -668,7 +744,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       if (selectionTimer !== null) clearTimeout(selectionTimer);
       if (pointerTimer !== null) clearTimeout(pointerTimer);
     };
-  }, [activeTool, readPageSelection]);
+  }, [activeTool, isMobile, readPageSelection]);
 
   // Annotation CRUD with undo/redo snapshots persisted in Dexie
   const pushUndoSnapshot = useCallback(() => {
@@ -862,6 +938,39 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     onClose,
   ]);
 
+  // Android hardware/gesture Back button integration (dismiss overlays before leaving Reader)
+  useEffect(() => {
+    const onBookleyBack = (event: Event) => {
+      if (lookupState) {
+        event.preventDefault();
+        setLookupState(null);
+      } else if (selectionMenu) {
+        event.preventDefault();
+        setSelectionMenu(null);
+      } else if (showSearch) {
+        event.preventDefault();
+        setShowSearch(false);
+      } else if (showSettings) {
+        event.preventDefault();
+        setShowSettings(false);
+      } else if (mobileSheetTab) {
+        event.preventDefault();
+        setMobileSheetTab(null);
+      } else if (activeTool !== 'read') {
+        event.preventDefault();
+        setActiveTool('read');
+      } else if (zoom > 1) {
+        event.preventDefault();
+        setZoom(1);
+      } else if (chromeHidden) {
+        event.preventDefault();
+        setChromeHidden(false);
+      }
+    };
+    window.addEventListener('bookley-back', onBookleyBack);
+    return () => window.removeEventListener('bookley-back', onBookleyBack);
+  }, [lookupState, selectionMenu, showSearch, showSettings, mobileSheetTab, activeTool, zoom, chromeHidden]);
+
   const handleToggleContents = () => {
     if (isMobile) {
       setShowSettings(false);
@@ -918,10 +1027,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       return null;
     }
     return webglFold({
-      cache: 12,
+      cache: isMobile ? 6 : 12,
       radius: 0.14,
-      segments: 48,
-      maxPixelRatio: 2,
+      segments: isMobile ? 28 : 48,
+      maxPixelRatio: isMobile ? 1.5 : 2,
       texture: async (pageRef: PageRef) => {
         const pdfPage = pageRefToPdfPage(pageRef, pageCount, effectiveLayout);
         if (!pdfPage) return null;
@@ -941,7 +1050,18 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         return canvas;
       },
     });
-  }, [pdfDoc, pageTurnMode, pageCount, effectiveLayout, theme, darkPaperMode, stageSize.width, stageSize.height, darkFilter]);
+  }, [
+    pdfDoc,
+    pageTurnMode,
+    pageCount,
+    effectiveLayout,
+    theme,
+    darkPaperMode,
+    stageSize.width,
+    stageSize.height,
+    darkFilter,
+    isMobile,
+  ]);
 
   const renderGrabfoldPage = useCallback(
     (pageRef: PageRef) => {
@@ -960,6 +1080,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           fillContainer
           isDark={theme === 'dark'}
           darkPaperMode={darkPaperMode}
+          isCompact={isMobile}
           isBookmarked={isBookmarked}
           annotations={pageAnnotations}
           activeTool={activeTool}
@@ -992,6 +1113,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       handleUpdateAnnotation,
       handleDeleteAnnotation,
       handleApplyPageAnnotations,
+      isMobile,
     ],
   );
 
@@ -1059,15 +1181,19 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const progressPct = pageCount > 1 ? ((visiblePages[0] - 1) / (pageCount - 1)) * 100 : 100;
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--desk)] text-[var(--ink)]">
-      {/* Minimal Top Bar */}
-      <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--paper)]/75 px-2.5 sm:px-4">
-        <div className="flex min-w-0 items-center gap-1.5">
+    <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[var(--desk)] text-[var(--ink)]">
+      {/* Minimal Top Bar (auto-hidden during immersive mobile reading) */}
+      <header
+        className={`safe-pt flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--paper)]/75 px-2 sm:gap-2 sm:px-4 ${
+          isMobile && chromeHidden ? 'hidden' : ''
+        }`}
+      >
+        <div className="flex min-w-0 min-h-[50px] items-center gap-1 sm:gap-1.5">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to library"
-            className="inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)] sm:h-[36px] sm:w-[36px]"
           >
             <ArrowLeft size={19} />
           </button>
@@ -1077,7 +1203,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             aria-label="Table of contents"
             aria-expanded={isMobile ? mobileSheetTab === 'contents' : showContents}
             title="Contents"
-            className={`inline-flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] ${
+            className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] sm:h-[36px] sm:w-[36px] ${
               (isMobile ? mobileSheetTab === 'contents' : showContents)
                 ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
@@ -1085,12 +1211,12 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           >
             <ListBullets size={19} />
           </button>
-          <h1 className="font-display truncate pl-0.5 text-[15px] font-semibold text-[var(--ink)] sm:text-[16px]">
+          <h1 className="font-display truncate pl-0.5 text-[14.5px] font-semibold text-[var(--ink)] sm:text-[16px]">
             {book.title}
           </h1>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           {/* Compact Zoom Controls */}
           <div className="mr-1 hidden items-center gap-0.5 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-1 py-0.5 sm:inline-flex">
             <button
@@ -1129,7 +1255,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             }}
             aria-label="Search in book"
             aria-expanded={showSearch}
-            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
+            className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] sm:h-[36px] sm:w-[36px] ${
               showSearch ? 'bg-[var(--paper)] text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
             }`}
           >
@@ -1146,7 +1272,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 : showNotes
             }
             title="Notes & Bookmarks"
-            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] ${
+            className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--desk)] sm:h-[36px] sm:w-[36px] ${
               (isMobile
                 ? mobileSheetTab === 'notes' || mobileSheetTab === 'bookmarks'
                 : showNotes)
@@ -1161,7 +1287,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             type="button"
             onClick={() => void handleToggleBookmark()}
             aria-label={currentBookmark ? 'Remove bookmark' : 'Bookmark page'}
-            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
+            className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] sm:h-[36px] sm:w-[36px] ${
               currentBookmark ? 'text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
             }`}
           >
@@ -1176,7 +1302,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             }}
             aria-label="Reading settings"
             aria-expanded={showSettings}
-            className={`inline-flex h-[36px] w-[36px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] ${
+            className={`inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] transition-colors hover:bg-[var(--paper)] sm:h-[36px] sm:w-[36px] ${
               showSettings ? 'bg-[var(--paper)] text-[var(--primary)]' : 'text-[var(--ink-secondary)]'
             }`}
           >
@@ -1215,6 +1341,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           pageTurnMode={pageTurnMode}
           pageTurnSound={pageTurnSound}
           isMobile={isMobile}
+          zoom={zoom}
+          onZoomIn={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+          onZoomOut={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+          onResetZoom={() => setZoom(1)}
           onChangeTheme={onSetTheme}
           onChangeDarkPaperMode={handleChangeDarkPaper}
           onChangePageLayout={handleChangeLayout}
@@ -1258,7 +1388,43 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           />
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Compact floating navigation & reset pill while zoomed in */}
+          {zoom > 1 && pdfDoc && !loadError && !passwordNeeded && (
+            <div
+              role="group"
+              aria-label="Zoomed page controls"
+              className="absolute top-2.5 right-3 z-30 inline-flex items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)]/95 px-1 py-0.5 shadow-[0_6px_18px_rgba(35,26,29,0.18)] backdrop-blur-xs"
+            >
+              <button
+                type="button"
+                onClick={handlePrev}
+                disabled={visiblePages[0] <= 1}
+                aria-label="Previous page"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+              >
+                <CaretLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                title="Reset zoom"
+                className="min-w-[46px] px-1 text-center text-[12px] font-semibold tabular-nums text-[var(--ink)] hover:text-[var(--primary)]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                disabled={visiblePages[visiblePages.length - 1] >= pageCount}
+                aria-label="Next page"
+                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+              >
+                <CaretRight size={16} />
+              </button>
+            </div>
+          )}
+
           {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
           <main
         ref={stageRef}
@@ -1268,17 +1434,49 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             : 'items-center justify-center overflow-hidden px-2 py-1 sm:px-5 sm:py-2'
         }`}
         onPointerDown={(e) => {
+          const targetNode = e.target as Node | null;
+          const isInteractiveTarget =
+            targetNode instanceof Element &&
+            Boolean(
+              targetNode.closest(
+                '[role="dialog"], [data-note-editor], [data-note-id], button, input, textarea, select, a',
+              ),
+            );
+
+          if (e.pointerType === 'touch') {
+            touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touchPointersRef.current.size === 2) {
+              const pts = Array.from(touchPointersRef.current.values());
+              const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+              if (dist > 8) {
+                pinchRef.current = { startDist: dist, startZoom: zoomRef.current };
+              }
+              tapStartRef.current = null;
+              if (singleTapTimerRef.current !== null) {
+                clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
+              }
+              return;
+            }
+            if (
+              touchPointersRef.current.size === 1 &&
+              activeTool === 'read' &&
+              !isInteractiveTarget
+            ) {
+              tapStartRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                time: Date.now(),
+                pointerId: e.pointerId,
+              };
+            }
+          }
+
           if (zoom <= 1 || activeTool !== 'read') return;
           const el = stageRef.current;
           if (!el) return;
-          const targetNode = e.target as Node | null;
           if (targetNode && !el.contains(targetNode)) return;
-          if (
-            targetNode instanceof Element &&
-            targetNode.closest('[role="dialog"], [data-note-editor], button, input, textarea, select, a')
-          ) {
-            return;
-          }
+          if (isInteractiveTarget) return;
           const isMiddleClick = e.button === 1;
           const isLeftClickOutsidePage =
             e.button === 0 && !(e.target as Element | null)?.closest('[data-page-number]');
@@ -1294,6 +1492,27 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           el.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
+          if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+            touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            const pinch = pinchRef.current;
+            if (pinch && touchPointersRef.current.size >= 2) {
+              const pts = Array.from(touchPointersRef.current.values());
+              const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+              if (dist > 8) {
+                const rawZoom = (dist / pinch.startDist) * pinch.startZoom;
+                const clamped = Math.max(1, Math.min(2.5, Math.round(rawZoom * 20) / 20));
+                setZoom(clamped);
+              }
+              return;
+            }
+            if (
+              tapStartRef.current?.pointerId === e.pointerId &&
+              Math.hypot(e.clientX - tapStartRef.current.x, e.clientY - tapStartRef.current.y) > 10
+            ) {
+              tapStartRef.current = null;
+            }
+          }
+
           const pan = panStateRef.current;
           const el = stageRef.current;
           if (!pan || !el || pan.pointerId !== e.pointerId) return;
@@ -1301,6 +1520,60 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           el.scrollTop = pan.scrollTop - (e.clientY - pan.startY);
         }}
         onPointerUp={(e) => {
+          if (e.pointerType === 'touch') {
+            touchPointersRef.current.delete(e.pointerId);
+            if (touchPointersRef.current.size < 2 && pinchRef.current) {
+              pinchRef.current = null;
+              tapStartRef.current = null;
+            } else if (
+              tapStartRef.current?.pointerId === e.pointerId &&
+              Date.now() - tapStartRef.current.time < 260 &&
+              activeTool === 'read'
+            ) {
+              const tap = tapStartRef.current;
+              tapStartRef.current = null;
+              const sel = window.getSelection();
+              const hasSelection = Boolean(sel && !sel.isCollapsed);
+              if (!hasSelection) {
+                const now = Date.now();
+                const prev = lastTapRef.current;
+                if (
+                  prev &&
+                  now - prev.time < 280 &&
+                  Math.hypot(tap.x - prev.x, tap.y - prev.y) < 28
+                ) {
+                  lastTapRef.current = null;
+                  if (singleTapTimerRef.current !== null) {
+                    clearTimeout(singleTapTimerRef.current);
+                    singleTapTimerRef.current = null;
+                  }
+                  setZoom((z) => (z > 1.05 ? 1 : 1.75));
+                } else {
+                  lastTapRef.current = { x: tap.x, y: tap.y, time: now };
+                  if (isMobile && zoomRef.current <= 1 && stageRef.current) {
+                    const rect = stageRef.current.getBoundingClientRect();
+                    const ratioX = (tap.x - rect.left) / Math.max(1, rect.width);
+                    if (singleTapTimerRef.current !== null) {
+                      clearTimeout(singleTapTimerRef.current);
+                    }
+                    singleTapTimerRef.current = setTimeout(() => {
+                      singleTapTimerRef.current = null;
+                      if (ratioX < 0.18) {
+                        handlePrev();
+                      } else if (ratioX > 0.82) {
+                        handleNext();
+                      } else {
+                        setChromeHidden((prevHidden) => !prevHidden);
+                      }
+                    }, 260);
+                  }
+                }
+              }
+            } else if (tapStartRef.current?.pointerId === e.pointerId) {
+              tapStartRef.current = null;
+            }
+          }
+
           if (panStateRef.current?.pointerId === e.pointerId) {
             try {
               stageRef.current?.releasePointerCapture(e.pointerId);
@@ -1310,7 +1583,14 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             panStateRef.current = null;
           }
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          if (e.pointerType === 'touch') {
+            touchPointersRef.current.delete(e.pointerId);
+            if (touchPointersRef.current.size < 2) {
+              pinchRef.current = null;
+            }
+            tapStartRef.current = null;
+          }
           panStateRef.current = null;
         }}
         onClick={() => {
@@ -1455,6 +1735,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                   isDark={theme === 'dark'}
                   darkPaperMode={darkPaperMode}
                   side={side}
+                  isCompact={isMobile}
                   isBookmarked={pageBookmarked}
                   annotations={pageAnnotations}
                   activeTool={activeTool}
@@ -1474,7 +1755,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       </main>
 
       {/* Writing Dock + Minimal Bottom Hairline Scrubber */}
-      <footer className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)]">
+      <footer
+        className={`safe-pb flex shrink-0 flex-col items-center gap-2 px-3 pt-1 pb-2 text-[12.5px] text-[var(--ink-muted)] sm:gap-1.5 sm:px-4 ${
+          isMobile && chromeHidden ? 'hidden' : ''
+        }`}
+      >
         {pdfDoc && !loadError && !passwordNeeded && (
           <WritingDock
             activeTool={activeTool}
@@ -1494,7 +1779,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           />
         )}
 
-        <div className="flex h-[24px] w-full max-w-[540px] items-center justify-center gap-3">
+        <div className="flex h-[32px] w-full max-w-[540px] items-center justify-center gap-3 sm:h-[24px]">
           <span className="min-w-[68px] text-right tabular-nums">
             {formatPageRange(visiblePages, pageCount)}
           </span>
@@ -1512,7 +1797,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               value={visiblePages[0]}
               onChange={(e) => handleScrub(Number(e.target.value))}
               aria-label="Jump to page"
-              className="absolute inset-0 h-6 w-full cursor-pointer opacity-0"
+              className="absolute inset-0 h-8 w-full cursor-pointer opacity-0 sm:h-6"
             />
           </div>
           <span className="min-w-[36px] tabular-nums">{pageCount}</span>
@@ -1544,6 +1829,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         <SelectionLookupButton
           anchorRect={floatingSelection.anchorRect}
           text={floatingSelection.text}
+          preferBelow={isMobile}
           onLookup={() => {
             setLookupState({
               query: floatingSelection.text,
@@ -1556,6 +1842,65 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             setFloatingSelection(null);
           }}
         />
+      )}
+
+      {isMobile &&
+        (activeTool === 'highlight' || activeTool === 'markup') &&
+        floatingSelection &&
+        floatingSelection.selectionRects &&
+        floatingSelection.selectionRects.length > 0 &&
+        floatingSelection.pageNumber && (
+          <SelectionApplyButton
+            anchorRect={floatingSelection.anchorRect}
+            label={
+              activeTool === 'highlight'
+                ? 'Highlight'
+                : markupSubtool === 'underline'
+                  ? 'Underline'
+                  : markupSubtool === 'circle'
+                    ? 'Circle'
+                    : 'Strike'
+            }
+            color={activeTool === 'highlight' ? activeHighlightColor : activeInkColor}
+            onApply={() => {
+              const now = new Date().toISOString();
+              const kind = activeTool === 'highlight' ? 'highlight' : markupSubtool;
+              handleAddAnnotation({
+                id: crypto.randomUUID(),
+                bookId: book.id,
+                pageNumber: floatingSelection.pageNumber!,
+                kind,
+                color: activeTool === 'highlight' ? activeHighlightColor : activeInkColor,
+                payload: {
+                  kind,
+                  rects: floatingSelection.selectionRects!,
+                  text: floatingSelection.text,
+                },
+                createdAt: now,
+                updatedAt: now,
+              });
+              window.getSelection()?.removeAllRanges();
+              setFloatingSelection(null);
+            }}
+            onCancel={() => {
+              window.getSelection()?.removeAllRanges();
+              setFloatingSelection(null);
+            }}
+          />
+        )}
+
+      {readerNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed top-[calc(58px+env(safe-area-inset-top,0px))] left-1/2 z-50 -translate-x-1/2 rounded-[7px] border px-3.5 py-2 text-[12.5px] font-medium shadow-[var(--shadow-soft)] ${
+            readerNotice.isError
+              ? 'border-[var(--error)]/40 bg-[var(--error-bg)] text-[var(--error)]'
+              : 'border-[var(--border)] bg-[var(--paper)] text-[var(--ink)]'
+          }`}
+        >
+          {readerNotice.message}
+        </div>
       )}
 
       {selectionMenu && (
