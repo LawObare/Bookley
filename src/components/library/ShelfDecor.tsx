@@ -1,4 +1,5 @@
-import type { ShelfDecorId, ShelfDecorPlacement, ShelfWoodFinish } from '@/db/schema';
+import type { BookRecord, ShelfDecorId, ShelfDecorPlacement, ShelfWoodFinish } from '@/db/schema';
+import { computeSpineDimensions } from './colorUtils';
 import abacusSvg from '@/assets/decor/abacus.svg';
 import alembicSvg from '@/assets/decor/alembic.svg';
 import amphoraSvg from '@/assets/decor/amphora.svg';
@@ -301,17 +302,124 @@ const SHELF_DECOR_SPECS: Record<
   glasses: { src: glassesSvg, widthPx: 50, heightPx: 28 },
 };
 
+export interface ShelfTier<T> {
+  startIdx: number;
+  books: T[];
+}
+
+export interface PartitionShelfOptions {
+  shelfWidth: number;
+  freeDecorCount: number;
+  inlineDecorSlots?: ReadonlySet<number>;
+}
+
+/**
+ * Packs standing books into wooden shelf tiers using real worst-case pixel widths
+ * (including opening any book on the tier and reserving room for floor props on the last tier).
+ */
+export function partitionShelfBooksIntoTiers<T extends Pick<BookRecord, 'id' | 'pageCount'>>(
+  books: readonly T[],
+  options: PartitionShelfOptions,
+): Array<ShelfTier<T>> {
+  if (books.length === 0) {
+    return [{ startIdx: 0, books: [] }];
+  }
+
+  const isCompact = options.shelfWidth < 640;
+  const padding = isCompact ? 40 : 96;
+  const usableWidth = Math.max(160, options.shelfWidth - padding);
+  const openBookWidth = isCompact ? 112 : 132;
+  const openMargin = isCompact ? 16 : 24;
+  const spineScale = isCompact ? 0.86 : 1;
+  const inlineDecorWidth = isCompact ? 84 : 104;
+  const gap = 6;
+
+  const tierWorstCaseOpenWidth = (slice: readonly T[], startIdx: number): number => {
+    const spineWidths = slice.map((book) =>
+      Math.round(computeSpineDimensions(book).width * spineScale),
+    );
+    let total = 0;
+    let itemCount = 0;
+    for (let i = 0; i < slice.length; i += 1) {
+      if (options.inlineDecorSlots?.has(startIdx + i)) {
+        total += inlineDecorWidth;
+        itemCount += 1;
+      }
+      total += spineWidths[i];
+      itemCount += 1;
+    }
+    if (itemCount > 1) {
+      total += (itemCount - 1) * gap;
+    }
+    const minSpineW = spineWidths.length > 0 ? Math.min(...spineWidths) : openBookWidth;
+    total += Math.max(0, openBookWidth + openMargin - minSpineW);
+    return total;
+  };
+
+  const tiers: Array<ShelfTier<T>> = [];
+  let tierStart = 0;
+  let current: T[] = [];
+
+  for (let i = 0; i < books.length; i += 1) {
+    const book = books[i];
+    if (current.length === 0) {
+      current = [book];
+      continue;
+    }
+    const candidate = [...current, book];
+    if (tierWorstCaseOpenWidth(candidate, tierStart) <= usableWidth) {
+      current = candidate;
+    } else {
+      tiers.push({ startIdx: tierStart, books: current });
+      tierStart = i;
+      current = [book];
+    }
+  }
+  if (current.length > 0) {
+    tiers.push({ startIdx: tierStart, books: current });
+  }
+
+  // Reserve horizontal clearance for floor props on the trailing tier so open books never collide
+  if (options.freeDecorCount > 0 && tiers.length > 0) {
+    const decorReserve = Math.min(
+      usableWidth * 0.48,
+      options.freeDecorCount * (isCompact ? 62 : 82),
+    );
+    const lastTier = tiers[tiers.length - 1];
+    if (
+      lastTier.books.length > 1 &&
+      tierWorstCaseOpenWidth(lastTier.books, lastTier.startIdx) + decorReserve > usableWidth
+    ) {
+      const moved = lastTier.books.pop()!;
+      tiers.push({
+        startIdx: lastTier.startIdx + lastTier.books.length,
+        books: [moved],
+      });
+    }
+  }
+
+  return tiers;
+}
+
 export function isShelfDecorId(id: string): id is ShelfDecorId {
   return Object.prototype.hasOwnProperty.call(SHELF_DECOR_SPECS, id);
 }
 
-export function ShelfDecorItem({ id, compact = false }: { id: ShelfDecorId; compact?: boolean }) {
+export function ShelfDecorItem({
+  id,
+  compact = false,
+  scale = 1,
+}: {
+  id: ShelfDecorId;
+  compact?: boolean;
+  scale?: number;
+}) {
   const spec = SHELF_DECOR_SPECS[id];
   if (!spec) return null;
   // Compact mode preserves relative tall-vs-petite scale inside the picker modal without clipping
-  const scale = compact
+  const resolvedScale = compact
     ? Math.min(0.62, 56 / Math.max(spec.heightPx, 1), 72 / Math.max(spec.widthPx, 1))
-    : 1;
+    : scale;
   return (
     <img
       src={spec.src}
@@ -319,8 +427,8 @@ export function ShelfDecorItem({ id, compact = false }: { id: ShelfDecorId; comp
       aria-hidden="true"
       draggable={false}
       style={{
-        width: Math.round(spec.widthPx * scale),
-        height: Math.round(spec.heightPx * scale),
+        width: Math.round(spec.widthPx * resolvedScale),
+        height: Math.round(spec.heightPx * resolvedScale),
       }}
       className="pointer-events-none shrink-0 select-none self-end object-contain object-bottom -mb-[1px]"
     />
