@@ -21,6 +21,7 @@ import {
   computeScaledInkWidth,
   computeScaledNoteFontPx,
   deterministicNoteTilt,
+  expandRangeToWholeWords,
   FOUNTAIN_INKS,
   getHighlightOpacity,
   getNoteFontFamily,
@@ -352,10 +353,12 @@ export function PageAnnotationLayer({
         container.contains(range.commonAncestorContainer) || range.intersectsNode(container);
       if (!inContainer) return;
 
-      const text = selection.toString().trim();
+      const textLayer = container.querySelector('.textLayer') ?? container;
+      const snappedRange = expandRangeToWholeWords(range, textLayer);
+      const text = snappedRange.toString().trim();
       if (!text) return;
 
-      const rects = normalizeDomRects(range.getClientRects(), layer.getBoundingClientRect());
+      const rects = normalizeDomRects(snappedRange.getClientRects(), layer.getBoundingClientRect());
       if (rects.length === 0) return;
 
       const now = new Date().toISOString();
