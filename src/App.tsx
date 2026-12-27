@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { LibraryView } from '@/components/library/LibraryView';
 import { db, type BookRecord } from '@/db/schema';
 import { useLibrary } from '@/hooks/useLibrary';
 import { useTheme } from '@/hooks/useTheme';
-import { ReaderView } from '@/reader/ReaderView';
+
+const ReaderView = lazy(() =>
+  import('@/reader/ReaderView').then((mod) => ({ default: mod.ReaderView })),
+);
 
 function BookleyApp() {
   const {
@@ -24,8 +27,18 @@ function BookleyApp() {
   } = useLibrary();
   const { theme, setTheme, toggleTheme } = useTheme();
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const pushedHistoryRef = useRef(false);
 
   const activeBook = activeBookId ? books.find((b) => b.id === activeBookId) ?? null : null;
+
+  useEffect(() => {
+    const onPopState = () => {
+      pushedHistoryRef.current = false;
+      setActiveBookId(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const handleOpenBook = async (book: BookRecord) => {
     // Auto-move to Reading on first open; never auto-mark Finished.
@@ -33,17 +46,38 @@ function BookleyApp() {
       shelf: book.shelf === 'unread' ? 'reading' : book.shelf,
       lastReadAt: new Date().toISOString(),
     });
+    if (!pushedHistoryRef.current) {
+      window.history.pushState({ bookleyReader: book.id }, '');
+      pushedHistoryRef.current = true;
+    }
     setActiveBookId(book.id);
   };
 
+  const handleCloseReader = useCallback(() => {
+    if (pushedHistoryRef.current) {
+      pushedHistoryRef.current = false;
+      window.history.back();
+      return;
+    }
+    setActiveBookId(null);
+  }, []);
+
   if (activeBook) {
     return (
-      <ReaderView
-        book={activeBook}
-        theme={theme}
-        onSetTheme={setTheme}
-        onClose={() => setActiveBookId(null)}
-      />
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[var(--desk)] text-[14px] text-[var(--ink-muted)]">
+            Opening book…
+          </div>
+        }
+      >
+        <ReaderView
+          book={activeBook}
+          theme={theme}
+          onSetTheme={setTheme}
+          onClose={handleCloseReader}
+        />
+      </Suspense>
     );
   }
 
