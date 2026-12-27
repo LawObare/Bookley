@@ -505,7 +505,7 @@ function NotesBody({
 }) {
   const [scope, setScope] = useState<NotesFilterScope>('all');
   const [query, setQuery] = useState('');
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
 
   const hasNotes = useMemo(
     () => annotations.some((a) => a.payload.kind === 'note'),
@@ -562,7 +562,7 @@ function NotesBody({
   }, [currentPage, hasNotes, hasHighlights, hasMarkups]);
 
   const toggleGroup = (key: string) => {
-    setCollapsedGroups((prev) => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -653,9 +653,9 @@ function NotesBody({
                 : 'No matching notes.'}
           </p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
             {groups.map((group) => {
-              const isCollapsed = !forceExpand && collapsedGroups.has(group.key);
+              const isCollapsed = !forceExpand && !expandedGroups.has(group.key);
               return (
                 <section key={group.key}>
                   <button
@@ -678,7 +678,7 @@ function NotesBody({
                   </button>
 
                   {!isCollapsed && (
-                    <ul className="mt-0.5 flex flex-col">
+                    <ul className="mt-0.5 mb-2 flex flex-col">
                       {group.items.map((ann) => (
                         <li
                           key={ann.id}
