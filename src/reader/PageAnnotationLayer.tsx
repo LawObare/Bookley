@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, DotsSixVertical, Trash } from '@phosphor-icons/react';
-import type { AnnotationRecord, NormalizedPoint, NotePayload } from '@/db/schema';
+import type { AnnotationRecord, NormalizedPoint, NormalizedRect, NotePayload } from '@/db/schema';
 import {
   applyEraserSegment,
   buildHandArrowPath,
@@ -39,6 +39,12 @@ import {
   type PixelRect,
   type ReaderTool,
 } from './annotationUtils';
+import {
+  buildFreeformSweepRect,
+  createTouchTextSession,
+  type TouchTextSession,
+  type TouchWordHit,
+} from './touchTextSelect';
 
 interface PageAnnotationLayerProps {
   bookId: string;
@@ -51,6 +57,7 @@ interface PageAnnotationLayerProps {
   activeInkColor: string;
   activeHighlightColor: string;
   eraserRadius?: number;
+  isCompact?: boolean;
   isInvertedDarkPaper?: boolean;
   onAddAnnotation: (record: AnnotationRecord) => void;
   onUpdateAnnotation: (record: AnnotationRecord) => void;
@@ -72,6 +79,7 @@ export function PageAnnotationLayer({
   activeInkColor,
   activeHighlightColor,
   eraserRadius = 20,
+  isCompact = false,
   isInvertedDarkPaper = false,
   onAddAnnotation,
   onUpdateAnnotation,
@@ -89,6 +97,24 @@ export function PageAnnotationLayer({
     width: number;
   } | null>(null);
   const [liveStroke, setLiveStroke] = useState<NormalizedPoint[] | null>(null);
+  const [liveTextMarkup, setLiveTextMarkup] = useState<{
+    kind: 'highlight' | MarkupSubtool;
+    rects: NormalizedRect[];
+    text: string;
+  } | null>(null);
+  const liveTextMarkupRef = useRef<{
+    kind: 'highlight' | MarkupSubtool;
+    rects: NormalizedRect[];
+    text: string;
+  } | null>(null);
+  const touchSweepRef = useRef<{
+    pointerId: number;
+    session: TouchTextSession;
+    anchor: TouchWordHit | null;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const activePointersRef = useRef<Set<number>>(new Set());
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const [noteCursor, setNoteCursor] = useState<{ x: number; y: number } | null>(null);
   const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
@@ -143,6 +169,35 @@ export function PageAnnotationLayer({
     draftTextRef.current = value;
     setDraftNoteText(value);
   }, []);
+
+  const cancelTouchSweep = useCallback(() => {
+    touchSweepRef.current = null;
+    liveTextMarkupRef.current = null;
+    setLiveTextMarkup(null);
+  }, []);
+
+  // Cancel active touch sweep or ink stroke immediately when a second finger touches down
+  useEffect(() => {
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        cancelTouchSweep();
+        setLiveStroke(null);
+      }
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        activePointersRef.current.clear();
+      }
+    };
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [cancelTouchSweep]);
 
   const measureNoteRects = useCallback(() => {
     const measuredNotes = new Map<string, PixelRect>();
@@ -213,6 +268,9 @@ export function PageAnnotationLayer({
     if (activeTool !== 'note') {
       setNoteCursor(null);
     }
+    if (activeTool !== 'highlight' && activeTool !== 'markup') {
+      cancelTouchSweep();
+    }
     if (activeTool !== 'eraser') {
       flushPendingErase();
       if (trailClearTimerRef.current !== null) {
@@ -234,7 +292,11 @@ export function PageAnnotationLayer({
         setErasePreview(null);
       }
     }
-  }, [activeTool, flushPendingErase]);
+  }, [activeTool, flushPendingErase, cancelTouchSweep]);
+
+  useEffect(() => {
+    cancelTouchSweep();
+  }, [markupSubtool, cancelTouchSweep]);
 
   // Clear local erase preview once the committed Dexie snapshot arrives (no 1-frame flash)
   // or when annotations update externally with no uncommitted hover erases pending.
@@ -351,7 +413,7 @@ export function PageAnnotationLayer({
   }, [selectedNote, dragPos, width, height]);
 
   // Listen for desktop mouse text selection completion in highlight/markup modes.
-  // Touch users commit via SelectionApplyButton so OS selection handles are never interrupted.
+  // Touch users sweep directly over text with live preview via handleLayerPointer*.
   useEffect(() => {
     if (activeTool !== 'highlight' && activeTool !== 'markup') return;
 
@@ -429,7 +491,48 @@ export function PageAnnotationLayer({
     };
   };
 
+  const isDirectTouchMarkup = isCompact && (activeTool === 'highlight' || activeTool === 'markup');
+
   const handleLayerPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      activePointersRef.current.add(event.pointerId);
+      if (activePointersRef.current.size >= 2) {
+        cancelTouchSweep();
+        setLiveStroke(null);
+        return;
+      }
+    }
+
+    if (isDirectTouchMarkup && event.pointerType !== 'mouse') {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const layer = layerRef.current;
+      if (!layer) return;
+      const textLayer = layer.parentElement?.querySelector('.textLayer') ?? null;
+      const session = createTouchTextSession(textLayer);
+      const anchor =
+        session.spanCount > 0 ? session.resolveWordAtPoint(event.clientX, event.clientY) : null;
+      touchSweepRef.current = {
+        pointerId: event.pointerId,
+        session,
+        anchor,
+        startX: event.clientX,
+        startY: event.clientY,
+      };
+      if (anchor) {
+        const sel = session.buildSelection(anchor, anchor, layer.getBoundingClientRect());
+        if (sel && sel.rects.length > 0) {
+          const kind: 'highlight' | MarkupSubtool =
+            activeTool === 'highlight' ? 'highlight' : markupSubtool;
+          const preview = { kind, rects: sel.rects, text: sel.text };
+          liveTextMarkupRef.current = preview;
+          setLiveTextMarkup(preview);
+        }
+      }
+      return;
+    }
+
     if (activeTool === 'eraser') {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       event.preventDefault();
@@ -523,6 +626,43 @@ export function PageAnnotationLayer({
   };
 
   const handleLayerPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const sweep = touchSweepRef.current;
+    if (sweep && sweep.pointerId === event.pointerId) {
+      event.preventDefault();
+      const layer = layerRef.current;
+      if (!layer) return;
+      const kind: 'highlight' | MarkupSubtool =
+        activeTool === 'highlight' ? 'highlight' : markupSubtool;
+      if (sweep.session.spanCount > 0) {
+        const hit = sweep.session.resolveWordAtPoint(event.clientX, event.clientY);
+        if (!sweep.anchor && hit) {
+          sweep.anchor = hit;
+        }
+        if (sweep.anchor && hit) {
+          const sel = sweep.session.buildSelection(sweep.anchor, hit, layer.getBoundingClientRect());
+          if (sel && sel.rects.length > 0) {
+            const preview = { kind, rects: sel.rects, text: sel.text };
+            liveTextMarkupRef.current = preview;
+            setLiveTextMarkup(preview);
+          }
+        }
+      } else {
+        const rect = buildFreeformSweepRect(
+          sweep.startX,
+          sweep.startY,
+          event.clientX,
+          event.clientY,
+          layer.getBoundingClientRect(),
+        );
+        if (rect) {
+          const preview = { kind, rects: [rect], text: '' };
+          liveTextMarkupRef.current = preview;
+          setLiveTextMarkup(preview);
+        }
+      }
+      return;
+    }
+
     if (activeTool === 'eraser') {
       const pt = toLocalPixelPoint(event);
       if (!pt) return;
@@ -614,6 +754,42 @@ export function PageAnnotationLayer({
   };
 
   const handleLayerPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      activePointersRef.current.delete(event.pointerId);
+    }
+
+    const sweep = touchSweepRef.current;
+    if (sweep && sweep.pointerId === event.pointerId) {
+      event.stopPropagation();
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture release error
+      }
+      touchSweepRef.current = null;
+      const preview = liveTextMarkupRef.current;
+      liveTextMarkupRef.current = null;
+      setLiveTextMarkup(null);
+      if (preview && preview.rects.length > 0) {
+        const now = new Date().toISOString();
+        onAddAnnotation({
+          id: crypto.randomUUID(),
+          bookId,
+          pageNumber,
+          kind: preview.kind,
+          color: preview.kind === 'highlight' ? activeHighlightColor : activeInkColor,
+          payload: {
+            kind: preview.kind,
+            rects: preview.rects,
+            text: preview.text,
+          },
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      return;
+    }
+
     if (activeTool === 'eraser' && isErasingRef.current) {
       event.stopPropagation();
       try {
@@ -658,6 +834,46 @@ export function PageAnnotationLayer({
         });
       }
       setLiveStroke(null);
+    }
+  };
+
+  const handleLayerPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      activePointersRef.current.delete(event.pointerId);
+    }
+    if (touchSweepRef.current?.pointerId === event.pointerId) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture release error
+      }
+      cancelTouchSweep();
+      return;
+    }
+    if (liveStroke) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture release error
+      }
+      setLiveStroke(null);
+      return;
+    }
+    if (activeTool === 'eraser' && isErasingRef.current) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture release error
+      }
+      setIsErasing(false);
+      isErasingRef.current = false;
+      setIsHoverHit(false);
+      setEraserTrail([]);
+      lastErasePtRef.current = null;
+      flushPendingErase();
+      if (event.pointerType !== 'mouse') {
+        setEraserCursor(null);
+      }
     }
   };
 
@@ -828,7 +1044,11 @@ export function PageAnnotationLayer({
     });
   };
 
-  const capturesLayerPointer = activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser';
+  const capturesLayerPointer =
+    activeTool === 'pen' ||
+    activeTool === 'note' ||
+    activeTool === 'eraser' ||
+    isDirectTouchMarkup;
   const cursorClass =
     activeTool === 'pen'
       ? 'cursor-crosshair'
@@ -851,7 +1071,7 @@ export function PageAnnotationLayer({
       onPointerDown={handleLayerPointerDown}
       onPointerMove={handleLayerPointerMove}
       onPointerUp={handleLayerPointerUp}
-      onPointerCancel={handleLayerPointerUp}
+      onPointerCancel={handleLayerPointerCancel}
       onPointerLeave={() => {
         setNoteCursor(null);
         if (!isErasingRef.current) {
@@ -871,7 +1091,12 @@ export function PageAnnotationLayer({
         }
       }}
       className={`absolute inset-0 ${capturesLayerPointer ? 'pointer-events-auto' : 'pointer-events-none'} ${cursorClass}`}
-      style={{ touchAction: activeTool === 'pen' || activeTool === 'eraser' ? 'none' : undefined }}
+      style={{
+        touchAction:
+          activeTool === 'pen' || activeTool === 'eraser' || isDirectTouchMarkup
+            ? 'none'
+            : undefined,
+      }}
     >
       {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
       <svg
@@ -898,6 +1123,18 @@ export function PageAnnotationLayer({
             </g>
           );
         })}
+        {liveTextMarkup?.kind === 'highlight' && (
+          <g>
+            {liveTextMarkup.rects.map((rect, idx) => (
+              <path
+                key={`live-hl-${idx}`}
+                d={buildHandHighlightPath(rect, `live-hl-${idx}`, vbHeight)}
+                fill={activeHighlightColor}
+                fillOpacity={getHighlightOpacity(activeHighlightColor, isInvertedDarkPaper)}
+              />
+            ))}
+          </g>
+        )}
       </svg>
 
       {/* Isotropic SVG Layer for Hand-Drawn Strikes, Underlines & Circles */}
@@ -955,6 +1192,48 @@ export function PageAnnotationLayer({
             </g>
           );
         })}
+        {/* Live Preview for Direct Touch-Sweep Markup */}
+        {liveTextMarkup && liveTextMarkup.kind !== 'highlight' && (
+          <g>
+            {liveTextMarkup.rects.map((rect, idx) => {
+              const seed = `live-mk-${idx}`;
+              if (liveTextMarkup.kind === 'strike') {
+                return (
+                  <path
+                    key={seed}
+                    d={buildHandStrikePath(rect, seed, vbHeight)}
+                    fill="none"
+                    stroke={activeInkColor}
+                    strokeWidth={3.2}
+                    strokeLinecap="round"
+                  />
+                );
+              }
+              if (liveTextMarkup.kind === 'underline') {
+                return (
+                  <path
+                    key={seed}
+                    d={buildHandUnderlinePath(rect, seed, vbHeight)}
+                    fill="none"
+                    stroke={activeInkColor}
+                    strokeWidth={2.8}
+                    strokeLinecap="round"
+                  />
+                );
+              }
+              return (
+                <path
+                  key={seed}
+                  d={buildHandCirclePath(rect, seed, vbHeight)}
+                  fill="none"
+                  stroke={activeInkColor}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+          </g>
+        )}
         {/* Live Hand-Drawn Arrows Linking Underlined Words to Their Notes */}
         {renderedAnnotations.map((ann) => {
           if (ann.payload.kind !== 'note' || !ann.payload.anchorRect) return null;
