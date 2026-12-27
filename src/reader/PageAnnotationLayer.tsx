@@ -157,6 +157,9 @@ export function PageAnnotationLayer({
   const dragPosRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const pendingDragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const [resizeBox, setResizeBox] = useState<{ id: string; x: number; width: number } | null>(null);
+  const [anchoredNoteBounds, setAnchoredNoteBounds] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
   const resizeBoxRef = useRef<{ id: string; x: number; width: number } | null>(null);
   const pendingResizeCommitRef = useRef<{ id: string; x: number; width: number } | null>(null);
   const resizingNoteRef = useRef<{
@@ -454,6 +457,48 @@ export function PageAnnotationLayer({
       vv?.removeEventListener('scroll', updateCoords);
     };
   }, [selectedNote, dragPos, width, height, isCompact]);
+
+  // Measure actual rendered note dimensions so linked arrows stop cleanly outside note text
+  useLayoutEffect(() => {
+    const anchored = annotations.filter(
+      (ann) => ann.payload.kind === 'note' && Boolean(ann.payload.anchorRect),
+    );
+    if (anchored.length === 0) {
+      setAnchoredNoteBounds((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
+    const layer = layerRef.current;
+    if (!layer) return;
+    const layerRect = layer.getBoundingClientRect();
+    if (layerRect.width <= 0 || layerRect.height <= 0) return;
+
+    const next: Record<string, { width: number; height: number }> = {};
+    for (const ann of anchored) {
+      const el = layer.querySelector<HTMLElement>(`[data-note-id="${ann.id}"]`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        next[ann.id] = {
+          width: r.width / layerRect.width,
+          height: r.height / layerRect.height,
+        };
+      }
+    }
+
+    setAnchoredNoteBounds((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (prevKeys.length !== nextKeys.length) return next;
+      for (const k of nextKeys) {
+        const p = prev[k];
+        const n = next[k];
+        if (!p || Math.abs(p.width - n.width) > 0.002 || Math.abs(p.height - n.height) > 0.002) {
+          return next;
+        }
+      }
+      return prev;
+    });
+  }, [annotations, width, height, resizeBox]);
 
   // Listen for desktop mouse text selection completion in highlight/markup modes.
   // Touch users sweep directly over text with live preview via handleLayerPointer*.
@@ -1354,10 +1399,18 @@ export function PageAnnotationLayer({
               ? dragPos.x
               : ann.payload.x;
           const displayY = isDraggingThis ? dragPos.y : ann.payload.y;
-          const displayWidth = isResizingThis ? resizeBox.width : ann.payload.width;
+          const measured = anchoredNoteBounds[ann.id];
+          const displayWidth = isResizingThis
+            ? resizeBox.width
+            : (measured?.width ?? ann.payload.width);
           const arrowPath = buildHandArrowPath(
             ann.payload.anchorRect,
-            { x: displayX, y: displayY, width: displayWidth },
+            {
+              x: displayX,
+              y: displayY,
+              width: displayWidth,
+              height: measured?.height,
+            },
             ann.id,
             vbHeight,
           );
