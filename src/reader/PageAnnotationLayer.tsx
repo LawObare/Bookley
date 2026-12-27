@@ -891,7 +891,7 @@ export function PageAnnotationLayer({
             style={{
               left: `${displayX * 100}%`,
               top: `${displayY * 100}%`,
-              maxWidth: `${Math.max(16, (0.98 - displayX) * 100)}%`,
+              maxWidth: `${Math.max(4, (0.98 - displayX) * 100)}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
               transformOrigin: '0 0',
             }}
