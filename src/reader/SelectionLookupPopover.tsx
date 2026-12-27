@@ -31,34 +31,65 @@ export interface SelectionRect {
 interface SelectionLookupButtonProps {
   anchorRect: SelectionRect;
   text: string;
-  preferBelow?: boolean;
+  isMobile?: boolean;
+  chromeHidden?: boolean;
   onLookup: () => void;
 }
 
-/** Compact floating magnifying-glass icon shown right beside selected text in Read mode. */
+/**
+ * Floating lookup trigger shown in Read mode:
+ * - On mobile: calm pill anchored centered above the WritingDock (never hits OS selection handles).
+ * - On desktop: compact magnifying-glass icon floating above the selected text.
+ */
 export function SelectionLookupButton({
   anchorRect,
   text,
-  preferBelow = false,
+  isMobile = false,
+  chromeHidden = false,
   onLookup,
 }: SelectionLookupButtonProps) {
   const pos = useMemo(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const size = preferBelow ? 38 : 32;
+    const size = 32;
     const centerX = (anchorRect.left + anchorRect.right) / 2;
     const left = Math.max(8, Math.min(centerX - size / 2, vw - size - 8));
-    const top = preferBelow
-      ? anchorRect.bottom + 14 + size <= vh - 12
-        ? anchorRect.bottom + 14
-        : Math.max(8, anchorRect.top - size - 10)
-      : anchorRect.top >= size + 16
+    const top =
+      anchorRect.top >= size + 16
         ? anchorRect.top - size - 8
         : Math.min(vh - size - 12, anchorRect.bottom + 8);
     return { left, top };
-  }, [anchorRect, preferBelow]);
+  }, [anchorRect]);
 
   const preview = text.length > 28 ? `${text.slice(0, 28).trim()}…` : text;
+
+  if (isMobile) {
+    return createPortal(
+      <button
+        type="button"
+        data-note-editor="true"
+        aria-label={`Look up “${preview}”`}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onLookup();
+        }}
+        style={{
+          bottom: chromeHidden
+            ? 'calc(20px + env(safe-area-inset-bottom, 0px))'
+            : 'calc(112px + env(safe-area-inset-bottom, 0px))',
+        }}
+        className="fixed left-1/2 z-[64] inline-flex h-[38px] max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-4 text-[13px] font-semibold text-[var(--primary)] shadow-[0_8px_22px_rgba(35,26,29,0.22)] transition-colors active:bg-[var(--primary)] active:text-[var(--primary-ink)]"
+      >
+        <MagnifyingGlass size={15} weight="bold" className="shrink-0" aria-hidden="true" />
+        <span className="truncate">Look up “{preview}”</span>
+      </button>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <button
@@ -75,85 +106,10 @@ export function SelectionLookupButton({
         onLookup();
       }}
       style={{ position: 'fixed', top: pos.top, left: pos.left }}
-      className="z-[64] inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--paper)] text-[var(--primary)] shadow-[0_6px_18px_rgba(35,26,29,0.18)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-ink)] sm:h-[32px] sm:w-[32px]"
+      className="z-[64] inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--paper)] text-[var(--primary)] shadow-[0_6px_18px_rgba(35,26,29,0.18)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-ink)]"
     >
       <MagnifyingGlass size={16} weight="bold" aria-hidden="true" />
     </button>,
-    document.body,
-  );
-}
-
-interface SelectionApplyButtonProps {
-  anchorRect: SelectionRect;
-  label: string;
-  color: string;
-  onApply: () => void;
-  onCancel: () => void;
-}
-
-/** Floating touch-friendly pill shown below selected text so OS selection handles stay usable. */
-export function SelectionApplyButton({
-  anchorRect,
-  label,
-  color,
-  onApply,
-  onCancel,
-}: SelectionApplyButtonProps) {
-  const pos = useMemo(() => {
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const estW = 152;
-    const estH = 38;
-    const centerX = (anchorRect.left + anchorRect.right) / 2;
-    const left = Math.max(12, Math.min(centerX - estW / 2, vw - estW - 12));
-    const top =
-      anchorRect.bottom + 14 + estH <= vh - 80
-        ? anchorRect.bottom + 14
-        : Math.max(12, Math.min(vh - estH - 80, anchorRect.top - estH - 12));
-    return { left, top };
-  }, [anchorRect]);
-
-  return createPortal(
-    <div
-      data-note-editor="true"
-      style={{ position: 'fixed', top: pos.top, left: pos.left }}
-      className="z-[64] inline-flex items-center overflow-hidden rounded-full border border-[var(--border-strong)] bg-[var(--paper)] shadow-[0_8px_22px_rgba(35,26,29,0.22)]"
-    >
-      <button
-        type="button"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onApply();
-        }}
-        className="inline-flex h-[36px] items-center gap-2 pl-3 pr-2.5 text-[13px] font-semibold text-[var(--ink)] active:bg-[var(--primary-tint)]"
-      >
-        <span
-          aria-hidden="true"
-          className="h-[14px] w-[14px] shrink-0 rounded-full border border-black/20"
-          style={{ backgroundColor: color }}
-        />
-        <span>{label}</span>
-      </button>
-      <button
-        type="button"
-        aria-label="Cancel selection"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onCancel();
-        }}
-        className="inline-flex h-[36px] w-[32px] items-center justify-center border-l border-[var(--border)] text-[var(--ink-muted)] active:bg-[var(--desk)]"
-      >
-        <X size={14} weight="bold" aria-hidden="true" />
-      </button>
-    </div>,
     document.body,
   );
 }
