@@ -27,6 +27,7 @@ import {
   type AnnotationRecord,
   type BookRecord,
   type DarkPaperMode,
+  type NormalizedRect,
   type PageLayoutMode,
   type PageTurnMode,
 } from '@/db/schema';
@@ -36,7 +37,9 @@ import {
   ERASER_SIZES,
   FOUNTAIN_INKS,
   getPreferredNoteFont,
+  getUnionNormalizedRect,
   HIGHLIGHTER_TINTS,
+  normalizeDomRects,
   type EraserSize,
   type MarkupSubtool,
   type ReaderTool,
@@ -90,6 +93,7 @@ interface PageSelectionPayload {
   anchorRect: SelectionRect;
   pageNumber?: number;
   noteAnchor?: { x: number; y: number };
+  selectionRects?: NormalizedRect[];
   context?: LookupContext;
 }
 
@@ -513,12 +517,21 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     const pageNumber = Number.isFinite(pageAttr) && pageAttr >= 1 ? pageAttr : undefined;
     const canvasEl = pageEl.querySelector('[data-page-canvas]');
     let noteAnchor: { x: number; y: number } | undefined;
+    let selectionRects: NormalizedRect[] | undefined;
     if (canvasEl) {
       const cRect = canvasEl.getBoundingClientRect();
       if (cRect.width > 0 && cRect.height > 0) {
+        const rects = normalizeDomRects(range.getClientRects(), cRect);
+        if (rects.length > 0) selectionRects = rects;
+        const rectTopNorm = (rect.top - cRect.top) / cRect.height;
+        const rectBotNorm = (rect.bottom - cRect.top) / cRect.height;
+        const y =
+          rectTopNorm >= 0.075
+            ? Math.max(0.01, rectTopNorm - 0.048)
+            : Math.min(0.92, rectBotNorm + 0.026);
         noteAnchor = {
           x: Math.max(0.02, Math.min(0.84, (rect.left - cRect.left) / cRect.width)),
-          y: Math.max(0.01, Math.min(0.92, (rect.top - cRect.top) / cRect.height - 0.022)),
+          y,
         };
       }
     }
@@ -572,6 +585,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       },
       pageNumber,
       noteAnchor,
+      selectionRects,
       context,
     };
   }, []);
@@ -621,6 +635,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     (record: AnnotationRecord) => {
       pushUndoSnapshot();
       void db.annotations.put(record);
+    },
+    [pushUndoSnapshot],
+  );
+
+  const handleAddAnnotations = useCallback(
+    (records: AnnotationRecord[]) => {
+      if (records.length === 0) return;
+      pushUndoSnapshot();
+      void db.annotations.bulkPut(records);
     },
     [pushUndoSnapshot],
   );
@@ -1406,6 +1429,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 anchorRect: mobileSelection.anchorRect,
                 pageNumber: mobileSelection.pageNumber,
                 noteAnchor: mobileSelection.noteAnchor,
+                selectionRects: mobileSelection.selectionRects,
                 context: mobileSelection.context,
               });
               setMobileSelection(null);
@@ -1492,6 +1516,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               anchorRect: selectionMenu.anchorRect,
               pageNumber: selectionMenu.pageNumber,
               noteAnchor: selectionMenu.noteAnchor,
+              selectionRects: selectionMenu.selectionRects,
               context: selectionMenu.context,
             });
             setSelectionMenu(null);
@@ -1520,14 +1545,33 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           canInsertNote={Boolean(lookupState.pageNumber && lookupState.noteAnchor)}
           onInsertNote={(noteText) => {
             if (!lookupState.pageNumber || !lookupState.noteAnchor) return;
-            const id = crypto.randomUUID();
+            const noteId = crypto.randomUUID();
             const now = new Date().toISOString();
-            const initialX =
-              noteText.length > 50
-                ? Math.min(lookupState.noteAnchor.x, 0.58)
-                : lookupState.noteAnchor.x;
-            handleAddAnnotation({
-              id,
+            const isLong = noteText.length > 50;
+            const initialX = isLong
+              ? Math.min(lookupState.noteAnchor.x, 0.58)
+              : lookupState.noteAnchor.x;
+            const selRects = lookupState.selectionRects;
+            const anchorRect = selRects ? getUnionNormalizedRect(selRects) : null;
+            const records: AnnotationRecord[] = [];
+            if (selRects && selRects.length > 0) {
+              records.push({
+                id: crypto.randomUUID(),
+                bookId: book.id,
+                pageNumber: lookupState.pageNumber,
+                kind: 'underline',
+                color: activeInkColor,
+                payload: {
+                  kind: 'underline',
+                  rects: selRects,
+                  text: lookupState.query,
+                },
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+            records.push({
+              id: noteId,
               bookId: book.id,
               pageNumber: lookupState.pageNumber,
               kind: 'note',
@@ -1536,14 +1580,17 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 kind: 'note',
                 x: initialX,
                 y: lookupState.noteAnchor.y,
+                width: isLong ? 0.34 : undefined,
+                anchorRect: anchorRect ?? undefined,
                 size: '2XS',
                 font: getPreferredNoteFont(),
-                tiltDeg: deterministicNoteTilt(id),
+                tiltDeg: deterministicNoteTilt(noteId),
                 text: noteText,
               },
               createdAt: now,
               updatedAt: now,
             });
+            handleAddAnnotations(records);
             window.getSelection()?.removeAllRanges();
             setLookupState(null);
           }}
