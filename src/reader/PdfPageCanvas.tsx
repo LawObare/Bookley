@@ -25,12 +25,26 @@ export async function renderPdfPageToCanvas(
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
   const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
-
-  if (filter) {
-    ctx.filter = filter;
+  if (!ctx) {
+    page.cleanup();
+    return canvas;
   }
-  await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+
+  try {
+    // Fill opaque paper backdrop before filter/render so transparent PDFs don't turn black
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (filter) {
+      ctx.filter = filter;
+    }
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  } finally {
+    try {
+      page.cleanup();
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
   return canvas;
 }
 
