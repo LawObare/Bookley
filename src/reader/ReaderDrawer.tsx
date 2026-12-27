@@ -3,8 +3,10 @@ import {
   BookmarkSimple,
   CaretDown,
   CaretRight,
+  Check,
   Export,
   MagnifyingGlass,
+  PencilSimple,
   Trash,
   X,
 } from '@phosphor-icons/react';
@@ -22,6 +24,7 @@ import {
   type NotesFilterScope,
 } from './outlineUtils';
 import type { PdfOutlineItem } from './pdfEngine';
+import { MAX_BOOKMARK_LABEL_LENGTH } from './readerUtils';
 
 export type ReaderNotesTab = 'notes' | 'bookmarks';
 export type ReaderMobileSheetTab = 'contents' | 'notes' | 'bookmarks';
@@ -50,6 +53,7 @@ interface NotesBookmarksPanelProps {
   onResetWidth: () => void;
   initialTab?: ReaderNotesTab;
   onJumpToPage: (pageNumber: number) => void;
+  onRenameBookmark: (id: string, label: string) => void;
   onDeleteBookmark: (id: string) => void;
   onDeleteAnnotation: (id: string) => void;
   onExportNotes: () => void;
@@ -157,6 +161,7 @@ interface ReaderMobileSheetProps {
   currentPage: number;
   initialTab: ReaderMobileSheetTab;
   onJumpToPage: (pageNumber: number) => void;
+  onRenameBookmark: (id: string, label: string) => void;
   onDeleteBookmark: (id: string) => void;
   onDeleteAnnotation: (id: string) => void;
   onExportNotes: () => void;
@@ -763,17 +768,47 @@ function BookmarksBody({
   outline,
   bookmarks,
   onJumpToPage,
+  onRenameBookmark,
   onDeleteBookmark,
 }: {
   outline: PdfOutlineItem[];
   bookmarks: BookmarkRecord[];
   onJumpToPage: (pageNumber: number) => void;
+  onRenameBookmark: (id: string, label: string) => void;
   onDeleteBookmark: (id: string) => void;
 }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const sortedBookmarks = useMemo(
     () => [...bookmarks].sort((a, b) => a.pageNumber - b.pageNumber),
     [bookmarks],
   );
+
+  useEffect(() => {
+    if (editingId && !bookmarks.some((bm) => bm.id === editingId)) {
+      setEditingId(null);
+      setDraftLabel('');
+    }
+  }, [bookmarks, editingId]);
+
+  useEffect(() => {
+    if (editingId) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [editingId]);
+
+  const startEditing = (bm: BookmarkRecord) => {
+    setEditingId(bm.id);
+    setDraftLabel(bm.label || `Page ${bm.pageNumber}`);
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setDraftLabel('');
+  };
 
   if (sortedBookmarks.length === 0) {
     return (
@@ -798,10 +833,68 @@ function BookmarksBody({
       <ul className="flex flex-col gap-1">
         {sortedBookmarks.map((bm) => {
           const chapter = findChapterTitleForPage(outline, bm.pageNumber);
+          const isEditing = editingId === bm.id;
+
+          if (isEditing) {
+            return (
+              <li
+                key={bm.id}
+                className="rounded-[7px] bg-[var(--desk)]/75 px-2.5 py-2"
+              >
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    onRenameBookmark(bm.id, draftLabel);
+                    cancelEditing();
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <BookmarkSimple
+                    size={15}
+                    weight="fill"
+                    className="shrink-0 text-[var(--primary)]"
+                  />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={draftLabel}
+                    maxLength={MAX_BOOKMARK_LABEL_LENGTH}
+                    onChange={(event) => setDraftLabel(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelEditing();
+                      }
+                    }}
+                    aria-label={`Rename bookmark on page ${bm.pageNumber}`}
+                    placeholder={`Page ${bm.pageNumber}`}
+                    className="h-[30px] min-w-0 flex-1 rounded-[5px] border border-[var(--primary)] bg-[var(--paper)] px-2 text-[13px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Save bookmark name"
+                    className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[5px] bg-[var(--primary)] text-white transition-opacity hover:opacity-90"
+                  >
+                    <Check size={14} weight="bold" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelEditing}
+                    aria-label="Cancel bookmark rename"
+                    className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+                  >
+                    <X size={14} />
+                  </button>
+                </form>
+              </li>
+            );
+          }
+
           return (
             <li
               key={bm.id}
-              className="group flex items-start justify-between gap-2 rounded-[7px] px-2.5 py-2.5 transition-colors hover:bg-[var(--desk)]/75"
+              className="group flex items-start justify-between gap-1.5 rounded-[7px] px-2.5 py-2.5 transition-colors hover:bg-[var(--desk)]/75"
             >
               <button
                 type="button"
@@ -829,14 +922,24 @@ function BookmarksBody({
                   )}
                 </div>
               </button>
-              <button
-                type="button"
-                onClick={() => onDeleteBookmark(bm.id)}
-                aria-label={`Remove bookmark on page ${bm.pageNumber}`}
-                className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-100 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] focus-visible:opacity-100 md:h-[26px] md:w-[26px] md:opacity-0 md:group-hover:opacity-100"
-              >
-                <Trash size={14} />
-              </button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => startEditing(bm)}
+                  aria-label={`Rename bookmark on page ${bm.pageNumber}`}
+                  className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-100 transition-opacity hover:bg-[var(--paper)] hover:text-[var(--ink)] focus-visible:opacity-100 md:h-[26px] md:w-[26px] md:opacity-0 md:group-hover:opacity-100"
+                >
+                  <PencilSimple size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteBookmark(bm.id)}
+                  aria-label={`Remove bookmark on page ${bm.pageNumber}`}
+                  className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] opacity-100 transition-opacity hover:bg-[var(--error-bg)] hover:text-[var(--error)] focus-visible:opacity-100 md:h-[26px] md:w-[26px] md:opacity-0 md:group-hover:opacity-100"
+                >
+                  <Trash size={14} />
+                </button>
+              </div>
             </li>
           );
         })}
@@ -858,6 +961,7 @@ export function NotesBookmarksPanel({
   onResetWidth,
   initialTab = 'notes',
   onJumpToPage,
+  onRenameBookmark,
   onDeleteBookmark,
   onDeleteAnnotation,
   onExportNotes,
@@ -940,6 +1044,7 @@ export function NotesBookmarksPanel({
           outline={outline}
           bookmarks={bookmarks}
           onJumpToPage={onJumpToPage}
+          onRenameBookmark={onRenameBookmark}
           onDeleteBookmark={onDeleteBookmark}
         />
       )}
@@ -970,6 +1075,7 @@ export function ReaderMobileSheet({
   currentPage,
   initialTab,
   onJumpToPage,
+  onRenameBookmark,
   onDeleteBookmark,
   onDeleteAnnotation,
   onExportNotes,
@@ -1064,6 +1170,7 @@ export function ReaderMobileSheet({
             outline={outline}
             bookmarks={bookmarks}
             onJumpToPage={onJumpToPage}
+            onRenameBookmark={onRenameBookmark}
             onDeleteBookmark={onDeleteBookmark}
           />
         )}
