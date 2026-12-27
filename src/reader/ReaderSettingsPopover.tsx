@@ -117,7 +117,7 @@ export function ReaderSettingsPopover({
             <button
               type="button"
               onClick={onZoomIn}
-              disabled={zoom >= 2.5}
+              disabled={zoom >= 3}
               aria-label="Zoom in"
               className="inline-flex h-[34px] items-center justify-center rounded-[5px] border border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-40"
             >
@@ -151,25 +151,27 @@ export function ReaderSettingsPopover({
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
-        <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page Turn</span>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => onChangePageTurnMode('fold')}
-            className={segClass(pageTurnMode === 'fold')}
-          >
-            Soft Fold
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangePageTurnMode('curl')}
-            className={segClass(pageTurnMode === 'curl')}
-          >
-            3D Curl
-          </button>
+      {!isMobile && (
+        <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
+          <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page Turn</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onChangePageTurnMode('fold')}
+              className={segClass(pageTurnMode === 'fold')}
+            >
+              Soft Fold
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangePageTurnMode('curl')}
+              className={segClass(pageTurnMode === 'curl')}
+            >
+              3D Curl
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Page-Turn Sound</span>
