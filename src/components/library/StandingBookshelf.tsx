@@ -15,6 +15,7 @@ import {
   DECOR_X_MAX,
   DECOR_X_MIN,
   isShelfDecorId,
+  partitionShelfBooksIntoTiers,
   resolveFreeDecorX,
   SHELF_WOOD_THEMES,
   ShelfDecorItem,
@@ -151,7 +152,7 @@ export function StandingBookshelf({
     decorIndex: number;
   } | null>(null);
   const [confirmDeleteShelfKey, setConfirmDeleteShelfKey] = useState<string | null>(null);
-  const [booksPerTier, setBooksPerTier] = useState<number>(12);
+  const [shelfWidth, setShelfWidth] = useState<number>(960);
   const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
   const [dragItem, setDragItem] = useState<DragItem | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -182,6 +183,10 @@ export function StandingBookshelf({
   const shelfContainerRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
   const wood = SHELF_WOOD_THEMES[shelfStyle.wood];
+  const isCompactShelf = shelfWidth < 640;
+  const openBookWidth = isCompactShelf ? 112 : BOOK_WIDTH;
+  const spineScale = isCompactShelf ? 0.86 : 1;
+  const decorScale = isCompactShelf ? 0.82 : 1;
 
   // Dynamically wrap long shelves into stacked wooden bookcase tiers so books never overflow
   useEffect(() => {
@@ -190,11 +195,7 @@ export function StandingBookshelf({
     const measure = () => {
       const width = el.getBoundingClientRect().width;
       if (width > 120) {
-        setBooksPerTier(
-          width < 640
-            ? Math.max(4, Math.floor((width - 48) / 48))
-            : Math.max(3, Math.floor((width - 220) / 52)),
-        );
+        setShelfWidth(Math.round(width));
       }
     };
     measure();
@@ -473,14 +474,22 @@ export function StandingBookshelf({
         const isShelfHovered =
           (dragItem !== null && dropTarget?.shelfKey === group.key) ||
           decorDragPreview?.target.shelfKey === group.key;
-        const tiers: Array<{ startIdx: number; books: BookRecord[] }> = [];
-        if (group.books.length === 0) {
-          tiers.push({ startIdx: 0, books: [] });
-        } else {
-          for (let start = 0; start < group.books.length; start += booksPerTier) {
-            tiers.push({ startIdx: start, books: group.books.slice(start, start + booksPerTier) });
+        const inlineDecorSlots = new Set<number>();
+        let freeDecorCount = 0;
+        group.decor.forEach((item) => {
+          const isInlineBookend =
+            item.x === undefined && item.slot >= 0 && item.slot < group.books.length;
+          if (isInlineBookend) {
+            inlineDecorSlots.add(item.slot);
+          } else {
+            freeDecorCount += 1;
           }
-        }
+        });
+        const tiers = partitionShelfBooksIntoTiers(group.books, {
+          shelfWidth,
+          freeDecorCount,
+          inlineDecorSlots,
+        });
 
         // Partition props into inline bookend items vs freely positioned shelf-floor items
         const freeDecorByTier: Array<
@@ -617,7 +626,7 @@ export function StandingBookshelf({
                   </button>
                 </div>
               )}
-              <ShelfDecorItem id={item.id} />
+              <ShelfDecorItem id={item.id} scale={decorScale} />
             </div>
           );
         };
@@ -728,10 +737,12 @@ export function StandingBookshelf({
 
                   const isSelected = selectedBookId === book.id;
                   const isBookDragged = dragItem?.type === 'book' && dragItem.bookId === book.id;
-                  const { width: spineW, height: bookH } = computeSpineDimensions(book);
+                  const rawDim = computeSpineDimensions(book);
+                  const spineW = Math.round(rawDim.width * spineScale);
+                  const bookH = isCompactShelf ? Math.round(rawDim.height * 0.92) : rawDim.height;
                   const textColor = getContrastTextColor(book.coverColor);
                   const coverUrl = coverUrls[book.id];
-                  const W = BOOK_WIDTH;
+                  const W = openBookWidth;
                   const T = spineW;
                   const H = bookH;
 
@@ -760,7 +771,7 @@ export function StandingBookshelf({
                       }}
                       onDrop={(e) => handleShelfDrop(e, group)}
                       className={`relative shrink-0 cursor-pointer transition-[width,margin] duration-[460ms] ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                        isSelected ? 'z-20 mx-3' : 'z-1'
+                        isSelected ? 'z-20 mx-2 sm:mx-3' : 'z-1'
                       } ${isBookDragged ? 'opacity-45' : ''}`}
                       style={{
                         width: isSelected ? W : T,
@@ -801,7 +812,7 @@ export function StandingBookshelf({
                         initial={false}
                         animate={
                           isSelected
-                            ? { rotateY: 34, x: 14, z: 32, y: -8 }
+                            ? { rotateY: 34, x: isCompactShelf ? 8 : 14, z: 32, y: -8 }
                             : { rotateY: 90, x: 0, z: -W / 2, y: 0 }
                         }
                         transition={spring}
@@ -1058,7 +1069,7 @@ export function StandingBookshelf({
                     )}
 
                     <div
-                      className={`scrollbar-none relative flex min-h-[252px] flex-nowrap items-end gap-[6px] overflow-x-auto px-5 pt-10 pb-[18px] sm:overflow-visible sm:px-12 sm:pt-9 sm:pb-[14px] ${
+                      className={`relative flex min-h-[234px] flex-nowrap items-end gap-[6px] overflow-visible px-5 pt-10 pb-[18px] sm:min-h-[252px] sm:px-12 sm:pt-9 sm:pb-[14px] ${
                         tierHasSelectedBook ? 'z-20' : 'z-[2]'
                       }`}
                       style={{ perspective: '1800px', perspectiveOrigin: '50% 32%' }}
@@ -1091,7 +1102,7 @@ export function StandingBookshelf({
                             }}
                             className="pointer-events-none absolute -translate-x-1/2 rounded-[6px] opacity-90 drop-shadow-[0_12px_10px_rgba(0,0,0,0.48)] ring-2 ring-[var(--primary)]/75"
                           >
-                            <ShelfDecorItem id={previewOnThisTier.decorId} />
+                            <ShelfDecorItem id={previewOnThisTier.decorId} scale={decorScale} />
                           </div>
                         )}
                       </div>
