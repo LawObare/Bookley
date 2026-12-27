@@ -28,6 +28,56 @@ export interface SelectionRect {
   right: number;
 }
 
+interface SelectionLookupButtonProps {
+  anchorRect: SelectionRect;
+  text: string;
+  onLookup: () => void;
+}
+
+/** Compact floating magnifying-glass icon shown right beside selected text in Read mode. */
+export function SelectionLookupButton({
+  anchorRect,
+  text,
+  onLookup,
+}: SelectionLookupButtonProps) {
+  const pos = useMemo(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const size = 32;
+    const centerX = (anchorRect.left + anchorRect.right) / 2;
+    const left = Math.max(8, Math.min(centerX - size / 2, vw - size - 8));
+    const top =
+      anchorRect.top >= size + 16
+        ? anchorRect.top - size - 8
+        : Math.min(vh - size - 12, anchorRect.bottom + 8);
+    return { left, top };
+  }, [anchorRect]);
+
+  const preview = text.length > 28 ? `${text.slice(0, 28).trim()}…` : text;
+
+  return createPortal(
+    <button
+      type="button"
+      data-note-editor="true"
+      aria-label={`Look up “${preview}”`}
+      title={`Look up “${preview}”`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onLookup();
+      }}
+      style={{ position: 'fixed', top: pos.top, left: pos.left }}
+      className="z-[64] inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--paper)] text-[var(--primary)] shadow-[0_6px_18px_rgba(35,26,29,0.18)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-ink)]"
+    >
+      <MagnifyingGlass size={16} weight="bold" aria-hidden="true" />
+    </button>,
+    document.body,
+  );
+}
+
 interface SelectionContextMenuProps {
   text: string;
   clientX: number;
