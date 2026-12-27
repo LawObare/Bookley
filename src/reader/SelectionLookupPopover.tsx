@@ -31,6 +31,7 @@ export interface SelectionRect {
 interface SelectionLookupButtonProps {
   anchorRect: SelectionRect;
   text: string;
+  preferBelow?: boolean;
   onLookup: () => void;
 }
 
@@ -38,20 +39,24 @@ interface SelectionLookupButtonProps {
 export function SelectionLookupButton({
   anchorRect,
   text,
+  preferBelow = false,
   onLookup,
 }: SelectionLookupButtonProps) {
   const pos = useMemo(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const size = 32;
+    const size = preferBelow ? 38 : 32;
     const centerX = (anchorRect.left + anchorRect.right) / 2;
     const left = Math.max(8, Math.min(centerX - size / 2, vw - size - 8));
-    const top =
-      anchorRect.top >= size + 16
+    const top = preferBelow
+      ? anchorRect.bottom + 14 + size <= vh - 12
+        ? anchorRect.bottom + 14
+        : Math.max(8, anchorRect.top - size - 10)
+      : anchorRect.top >= size + 16
         ? anchorRect.top - size - 8
         : Math.min(vh - size - 12, anchorRect.bottom + 8);
     return { left, top };
-  }, [anchorRect]);
+  }, [anchorRect, preferBelow]);
 
   const preview = text.length > 28 ? `${text.slice(0, 28).trim()}…` : text;
 
@@ -70,10 +75,85 @@ export function SelectionLookupButton({
         onLookup();
       }}
       style={{ position: 'fixed', top: pos.top, left: pos.left }}
-      className="z-[64] inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--paper)] text-[var(--primary)] shadow-[0_6px_18px_rgba(35,26,29,0.18)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-ink)]"
+      className="z-[64] inline-flex h-[38px] w-[38px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--paper)] text-[var(--primary)] shadow-[0_6px_18px_rgba(35,26,29,0.18)] transition-colors hover:bg-[var(--primary)] hover:text-[var(--primary-ink)] sm:h-[32px] sm:w-[32px]"
     >
       <MagnifyingGlass size={16} weight="bold" aria-hidden="true" />
     </button>,
+    document.body,
+  );
+}
+
+interface SelectionApplyButtonProps {
+  anchorRect: SelectionRect;
+  label: string;
+  color: string;
+  onApply: () => void;
+  onCancel: () => void;
+}
+
+/** Floating touch-friendly pill shown below selected text so OS selection handles stay usable. */
+export function SelectionApplyButton({
+  anchorRect,
+  label,
+  color,
+  onApply,
+  onCancel,
+}: SelectionApplyButtonProps) {
+  const pos = useMemo(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const estW = 152;
+    const estH = 38;
+    const centerX = (anchorRect.left + anchorRect.right) / 2;
+    const left = Math.max(12, Math.min(centerX - estW / 2, vw - estW - 12));
+    const top =
+      anchorRect.bottom + 14 + estH <= vh - 80
+        ? anchorRect.bottom + 14
+        : Math.max(12, Math.min(vh - estH - 80, anchorRect.top - estH - 12));
+    return { left, top };
+  }, [anchorRect]);
+
+  return createPortal(
+    <div
+      data-note-editor="true"
+      style={{ position: 'fixed', top: pos.top, left: pos.left }}
+      className="z-[64] inline-flex items-center overflow-hidden rounded-full border border-[var(--border-strong)] bg-[var(--paper)] shadow-[0_8px_22px_rgba(35,26,29,0.22)]"
+    >
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onApply();
+        }}
+        className="inline-flex h-[36px] items-center gap-2 pl-3 pr-2.5 text-[13px] font-semibold text-[var(--ink)] active:bg-[var(--primary-tint)]"
+      >
+        <span
+          aria-hidden="true"
+          className="h-[14px] w-[14px] shrink-0 rounded-full border border-black/20"
+          style={{ backgroundColor: color }}
+        />
+        <span>{label}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Cancel selection"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onCancel();
+        }}
+        className="inline-flex h-[36px] w-[32px] items-center justify-center border-l border-[var(--border)] text-[var(--ink-muted)] active:bg-[var(--desk)]"
+      >
+        <X size={14} weight="bold" aria-hidden="true" />
+      </button>
+    </div>,
     document.body,
   );
 }
@@ -275,8 +355,8 @@ export function SelectionLookupPopover({
         position: 'fixed' as const,
         left: 12,
         right: 12,
-        bottom: 12,
-        maxHeight: Math.min(POPOVER_MAX_HEIGHT, vh - 96),
+        bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+        maxHeight: Math.min(POPOVER_MAX_HEIGHT, vh - 110),
       };
     }
     const width = Math.min(POPOVER_WIDTH, vw - 24);
