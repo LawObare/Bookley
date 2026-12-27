@@ -153,7 +153,7 @@ export function WritingDock({
                       title={`${swatch.label} (${swatch.color})`}
                       aria-label={swatch.label}
                       onClick={() => onSelectHighlightColor(swatch.color)}
-                      className={`h-[22px] w-[22px] rounded-full border-2 transition-transform ${
+                      className={`h-[26px] w-[26px] rounded-full border-2 transition-transform sm:h-[22px] sm:w-[22px] ${
                         isActive
                           ? 'scale-110 border-[var(--ink)] shadow-sm'
                           : 'border-black/20 hover:scale-105'
@@ -177,7 +177,7 @@ export function WritingDock({
                     title={`${ink.label} (${ink.color})`}
                     aria-label={ink.label}
                     onClick={() => onSelectInkColor(ink.color)}
-                    className={`h-[20px] w-[20px] rounded-full border-2 transition-transform ${
+                    className={`h-[24px] w-[24px] rounded-full border-2 transition-transform sm:h-[20px] sm:w-[20px] ${
                       isActive ? 'scale-110 border-[var(--ink)]' : 'border-black/20 hover:scale-105'
                     }`}
                     style={{ backgroundColor: ink.color }}
@@ -189,8 +189,11 @@ export function WritingDock({
 
           {showEraserSizes && (
             <div className="flex items-center gap-1.5" role="group" aria-label="Eraser size">
-              <span className="pr-1 text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <span className="hidden pr-1 text-[11.5px] font-medium text-[var(--ink-muted)] md:inline">
                 Hover to erase
+              </span>
+              <span className="pr-1 text-[11.5px] font-medium text-[var(--ink-muted)] md:hidden">
+                Drag to erase
               </span>
               {ERASER_SIZES.map((sz) => {
                 const isActive = eraserSize === sz.id;
@@ -231,7 +234,7 @@ export function WritingDock({
       <div
         role="toolbar"
         aria-label="Reading and annotation tools"
-        className="inline-flex items-center gap-0.5 rounded-[10px] border border-[var(--border)] bg-[var(--paper)] px-1.5 py-1 shadow-[0_8px_24px_rgba(35,26,29,0.12)] sm:gap-1"
+        className="scrollbar-none inline-flex max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-[10px] border border-[var(--border)] bg-[var(--paper)] px-1.5 py-1 shadow-[0_8px_24px_rgba(35,26,29,0.12)] sm:gap-1"
       >
         {TOOL_ITEMS.map(({ id, label, icon: Icon }) => {
           const isActive = activeTool === id;
@@ -243,7 +246,7 @@ export function WritingDock({
               aria-label={label}
               aria-pressed={isActive}
               title={label}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[6px] px-2.5 text-[12.5px] font-medium transition-colors sm:px-3 ${
+              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[12.5px] font-medium transition-colors sm:px-3 ${
                 isActive
                   ? 'bg-[var(--primary)] text-[var(--primary-ink)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)] hover:text-[var(--ink)]'
@@ -255,7 +258,7 @@ export function WritingDock({
           );
         })}
 
-        <span aria-hidden="true" className="mx-1 h-[20px] w-[1px] bg-[var(--border)]" />
+        <span aria-hidden="true" className="mx-0.5 h-[20px] w-[1px] shrink-0 bg-[var(--border)] sm:mx-1" />
 
         <button
           type="button"
@@ -263,7 +266,7 @@ export function WritingDock({
           disabled={!canUndo}
           aria-label="Undo annotation"
           title="Undo (Ctrl+Z)"
-          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+          className="inline-flex h-[34px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35 sm:w-[34px]"
         >
           <ArrowCounterClockwise size={16} />
         </button>
@@ -273,7 +276,7 @@ export function WritingDock({
           disabled={!canRedo}
           aria-label="Redo annotation"
           title="Redo (Ctrl+Shift+Z)"
-          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35"
+          className="inline-flex h-[34px] w-[32px] shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-35 sm:w-[34px]"
         >
           <ArrowClockwise size={16} />
         </button>
