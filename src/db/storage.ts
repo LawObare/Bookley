@@ -5,10 +5,26 @@ export interface BinaryStorageDriver {
   savePdf(bookId: string, bytes: ArrayBuffer): Promise<void>;
   readPdf(bookId: string): Promise<ArrayBuffer>;
   deletePdf(bookId: string): Promise<void>;
+  getPdfUrl?(bookId: string): Promise<string | null>;
 }
 
 const BOOKS_DIR = 'books';
 const BASE64_CHUNK_SIZE = 0x8000; // 32KB — safe against JS call stack limits on large PDFs
+export const CAPACITOR_WRITE_CHUNK_BYTES = 1_572_864; // 1.5 MiB (exact multiple of 3 for Base64 chunk writes)
+
+/** Splits an ArrayBuffer into bounded slices so native bridges never encode huge files at once. */
+export function splitBufferIntoChunks(
+  bytes: ArrayBuffer,
+  chunkSize = CAPACITOR_WRITE_CHUNK_BYTES,
+): ArrayBuffer[] {
+  if (bytes.byteLength === 0) return [bytes];
+  const step = Math.max(1, Math.floor(chunkSize));
+  const chunks: ArrayBuffer[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += step) {
+    chunks.push(bytes.slice(offset, Math.min(offset + step, bytes.byteLength)));
+  }
+  return chunks;
+}
 
 export function arrayBufferToBase64(bytes: ArrayBuffer): string {
   const view = new Uint8Array(bytes);
@@ -77,15 +93,49 @@ class CapacitorFsStorageDriver implements BinaryStorageDriver {
 
   async savePdf(bookId: string, bytes: ArrayBuffer): Promise<void> {
     const { Filesystem, Directory } = await this.getFs();
+    const path = `${BOOKS_DIR}/${bookId}.pdf`;
+    const chunks = splitBufferIntoChunks(bytes, CAPACITOR_WRITE_CHUNK_BYTES);
     await Filesystem.writeFile({
-      path: `${BOOKS_DIR}/${bookId}.pdf`,
-      data: arrayBufferToBase64(bytes),
+      path,
+      data: arrayBufferToBase64(chunks[0]),
       directory: Directory.Data,
       recursive: true,
     });
+    for (let i = 1; i < chunks.length; i += 1) {
+      await Filesystem.appendFile({
+        path,
+        data: arrayBufferToBase64(chunks[i]),
+        directory: Directory.Data,
+      });
+    }
+  }
+
+  async getPdfUrl(bookId: string): Promise<string | null> {
+    try {
+      const [{ Filesystem, Directory }, { Capacitor }] = await Promise.all([
+        this.getFs(),
+        import('@capacitor/core'),
+      ]);
+      const { uri } = await Filesystem.getUri({
+        path: `${BOOKS_DIR}/${bookId}.pdf`,
+        directory: Directory.Data,
+      });
+      return Capacitor.convertFileSrc(uri);
+    } catch {
+      return null;
+    }
   }
 
   async readPdf(bookId: string): Promise<ArrayBuffer> {
+    const url = await this.getPdfUrl(bookId);
+    if (url) {
+      try {
+        const res = await fetch(url);
+        if (res.ok) return await res.arrayBuffer();
+      } catch {
+        // Fall through to bridge read if WebView fetch fails
+      }
+    }
     const { Filesystem, Directory } = await this.getFs();
     const result = await Filesystem.readFile({
       path: `${BOOKS_DIR}/${bookId}.pdf`,
@@ -227,6 +277,15 @@ function driverForKind(storageKind: StorageKind): BinaryStorageDriver | null {
     default:
       return null;
   }
+}
+
+export async function getPdfUrl(
+  bookId: string,
+  storageKind: StorageKind,
+): Promise<string | null> {
+  const driver = driverForKind(storageKind) ?? (await getBinaryStorageDriver());
+  if (!driver.getPdfUrl) return null;
+  return driver.getPdfUrl(bookId);
 }
 
 export async function readPdfBytes(bookId: string, storageKind: StorageKind): Promise<ArrayBuffer> {
