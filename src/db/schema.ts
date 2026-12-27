@@ -42,7 +42,27 @@ export type ShelfDecorId =
   | 'moai'
   | 'nesting-doll'
   | 'sailboat'
-  | 'compass';
+  | 'compass'
+  | 'sunflower'
+  | 'bouquet'
+  | 'mushroom'
+  | 'coral'
+  | 'abacus'
+  | 'scroll'
+  | 'alembic'
+  | 'scales'
+  | 'headphones'
+  | 'violin'
+  | 'chess'
+  | 'robot'
+  | 'rocket'
+  | 'owl'
+  | 'duck'
+  | 'crown'
+  | 'dice'
+  | 'projector'
+  | 'shell'
+  | 'oil-lamp';
 
 export interface ShelfDecorPlacement {
   id: ShelfDecorId;
