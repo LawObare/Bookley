@@ -53,15 +53,39 @@ jobs:
         env:
           NO_STRIP: 'true'
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build
-      - name: Stage versioned Linux assets
+      - name: Stage versioned Linux assets and updater manifest
         env:
           RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           VER="${RAW_TAG#v}"
           mkdir -p release-assets
           cp src-tauri/target/release/bundle/appimage/*.AppImage "release-assets/Bookley_${VER}_amd64.AppImage"
           cp src-tauri/target/release/bundle/deb/*.deb "release-assets/Bookley_${VER}_amd64.deb"
+          SIG_SRC=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.sig' | head -n 1 || true)
+          if [ -n "$SIG_SRC" ]; then
+            cp "$SIG_SRC" "release-assets/Bookley_${VER}_amd64.AppImage.sig"
+            node -e '
+              const fs = require("node:fs");
+              const ver = process.env.RAW_TAG.replace(/^v/, "");
+              const sig = fs.readFileSync(process.argv[1], "utf8").trim();
+              const manifest = {
+                version: ver,
+                notes: `Bookley v${ver}`,
+                pub_date: new Date().toISOString(),
+                platforms: {
+                  "linux-x86_64": {
+                    signature: sig,
+                    url: `https://github.com/${process.env.REPO}/releases/download/${process.env.RAW_TAG}/Bookley_${ver}_amd64.AppImage`,
+                  },
+                },
+              };
+              fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            ' "$SIG_SRC"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installables
@@ -149,7 +173,7 @@ jobs:
         run: |
           mkdir -p release-assets
           cp artifacts/*/* release-assets/
-          (cd release-assets && sha256sum Bookley_* > SHA256SUMS.txt)
+          (cd release-assets && sha256sum Bookley_*.AppImage Bookley_*.deb Bookley_*.apk > SHA256SUMS.txt)
           ls -lh release-assets
       - name: Publish GitHub Release
         env:
