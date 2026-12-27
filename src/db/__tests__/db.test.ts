@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPdfTitle, HARDCOVER_PALETTE, pickHardcoverColor } from '../importPdf';
-import { buildBookNotesExport, mergeAnnotations } from '../backup';
+import { cleanPdfTitle, HARDCOVER_PALETTE, hasPdfHeader, pickHardcoverColor } from '../importPdf';
+import {
+  buildBookNotesExport,
+  detectBackupKind,
+  mergeAnnotations,
+  remapBackupRecordsByFingerprint,
+} from '../backup';
 import type { AnnotationRecord, BookRecord, BookmarkRecord } from '../schema';
 
 describe('cleanPdfTitle', () => {
@@ -117,5 +122,84 @@ describe('buildBookNotesExport', () => {
     expect(exported.book.fingerprint).toBe('sha256:abc123');
     expect(exported.bookmarks[0]).not.toHaveProperty('bookId');
     expect(exported.annotations[0]).not.toHaveProperty('bookId');
+  });
+});
+
+describe('hasPdfHeader', () => {
+  it('accepts %PDF- at offset 0 and after leading BOM/whitespace within 1024 bytes', () => {
+    const plain = new TextEncoder().encode('%PDF-1.7\n');
+    expect(hasPdfHeader(plain)).toBe(true);
+
+    const prefixed = new Uint8Array(64);
+    prefixed[0] = 0xef;
+    prefixed[1] = 0xbb;
+    prefixed[2] = 0xbf;
+    prefixed.set(new TextEncoder().encode('   \r\n%PDF-1.5'), 3);
+    expect(hasPdfHeader(prefixed)).toBe(true);
+
+    const invalid = new TextEncoder().encode('not a pdf document at all');
+    expect(hasPdfHeader(invalid)).toBe(false);
+  });
+});
+
+describe('detectBackupKind and remapBackupRecordsByFingerprint', () => {
+  it('distinguishes single-book notes from full backups even if notes mention "book"', () => {
+    const bookNotes = JSON.stringify({
+      schemaVersion: 1,
+      book: { fingerprint: 'sha256:abc', title: 'Test' },
+      bookmarks: [],
+      annotations: [],
+    });
+    expect(detectBackupKind(bookNotes)).toBe('book-notes');
+
+    const fullBackup = JSON.stringify({
+      schemaVersion: 1,
+      books: [{ id: 'old-1', fingerprint: 'sha256:abc' }],
+      bookmarks: [],
+      annotations: [
+        {
+          id: 'an-1',
+          bookId: 'old-1',
+          pageNumber: 3,
+          kind: 'note',
+          color: '#284283',
+          payload: { kind: 'note', x: 0.1, y: 0.1, size: 'S', tiltDeg: 0, text: 'Great "book"!' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(detectBackupKind(fullBackup)).toBe('full-backup');
+    expect(detectBackupKind('{bad json')).toBe('invalid');
+  });
+
+  it('remaps backup bookIds onto local books matching the same PDF fingerprint', () => {
+    const res = remapBackupRecordsByFingerprint(
+      [{ id: 'desktop-book-id', fingerprint: 'sha256:shared' }],
+      [{ id: 'android-book-id', fingerprint: 'sha256:shared' }],
+      [
+        {
+          id: 'an-1',
+          bookId: 'desktop-book-id',
+          pageNumber: 7,
+          kind: 'note',
+          color: '#284283',
+          payload: { kind: 'note', x: 0.2, y: 0.2, size: 'M', tiltDeg: 0, text: 'Synced' },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      [
+        {
+          id: 'bm-1',
+          bookId: 'desktop-book-id',
+          pageNumber: 7,
+          label: 'Ch 1',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    );
+    expect(res.annotations[0].bookId).toBe('android-book-id');
+    expect(res.bookmarks[0].bookId).toBe('android-book-id');
   });
 });
