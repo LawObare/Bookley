@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { arrayBufferToBase64, base64ToArrayBuffer } from '../storage';
+import {
+  arrayBufferToBase64,
+  base64ToArrayBuffer,
+  splitBufferIntoChunks,
+} from '../storage';
 
 describe('binary storage base64 helpers', () => {
   it('round-trips empty buffers', () => {
@@ -32,5 +36,45 @@ describe('binary storage base64 helpers', () => {
     expect(decoded[0]).toBe(bytes[0]);
     expect(decoded[size - 1]).toBe(bytes[size - 1]);
     expect(decoded[65536]).toBe(bytes[65536]);
+  });
+});
+
+describe('splitBufferIntoChunks', () => {
+  it('returns a single empty chunk for empty buffers', () => {
+    const empty = new ArrayBuffer(0);
+    const chunks = splitBufferIntoChunks(empty, 16);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].byteLength).toBe(0);
+  });
+
+  it('keeps small buffers intact in one chunk', () => {
+    const data = new Uint8Array([1, 2, 3, 4, 5]);
+    const chunks = splitBufferIntoChunks(data.buffer, 16);
+    expect(chunks).toHaveLength(1);
+    expect(Array.from(new Uint8Array(chunks[0]))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('splits exact multiples evenly', () => {
+    const data = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const chunks = splitBufferIntoChunks(data.buffer, 3);
+    expect(chunks.map((c) => Array.from(new Uint8Array(c)))).toEqual([
+      [0, 1, 2],
+      [3, 4, 5],
+      [6, 7, 8],
+    ]);
+  });
+
+  it('preserves remainder bytes and reassembles byte-for-byte', () => {
+    const data = new Uint8Array(25);
+    for (let i = 0; i < data.length; i += 1) data[i] = (i * 7 + 3) % 256;
+    const chunks = splitBufferIntoChunks(data.buffer, 6);
+    expect(chunks.map((c) => c.byteLength)).toEqual([6, 6, 6, 6, 1]);
+    const merged = new Uint8Array(chunks.reduce((sum, c) => sum + c.byteLength, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(new Uint8Array(chunk), offset);
+      offset += chunk.byteLength;
+    }
+    expect(Array.from(merged)).toEqual(Array.from(data));
   });
 });
