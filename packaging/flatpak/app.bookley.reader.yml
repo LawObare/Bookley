@@ -1,0 +1,40 @@
+id: app.bookley.reader
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: bookley
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --share=network
+  - --filesystem=xdg-documents:ro
+  - --filesystem=xdg-download:ro
+
+modules:
+  - name: bookley
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 bookley /app/bin/bookley
+      - install -Dm644 app.bookley.reader.desktop /app/share/applications/app.bookley.reader.desktop
+      - install -Dm644 app.bookley.reader.metainfo.xml /app/share/metainfo/app.bookley.reader.metainfo.xml
+      - install -Dm644 icons/32x32.png /app/share/icons/hicolor/32x32/apps/app.bookley.reader.png
+      - install -Dm644 icons/64x64.png /app/share/icons/hicolor/64x64/apps/app.bookley.reader.png
+      - install -Dm644 icons/128x128.png /app/share/icons/hicolor/128x128/apps/app.bookley.reader.png
+      - install -Dm644 icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/app.bookley.reader.png
+      - install -Dm644 icons/icon.png /app/share/icons/hicolor/512x512/apps/app.bookley.reader.png
+      - install -Dm644 LICENSE /app/share/licenses/app.bookley.reader/LICENSE
+    sources:
+      - type: file
+        path: ../../src-tauri/target/release/bookley
+      - type: file
+        path: app.bookley.reader.desktop
+      - type: file
+        path: app.bookley.reader.metainfo.xml
+      - type: dir
+        path: ../../src-tauri/icons
+        dest: icons
+      - type: file
+        path: ../../LICENSE
