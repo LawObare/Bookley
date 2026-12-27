@@ -16,6 +16,7 @@ import {
   buildHandStrikePath,
   buildHandUnderlinePath,
   buildInkSvgPath,
+  computeResizedNoteBox,
   computeScaledInkWidth,
   computeScaledNoteFontPx,
   deterministicNoteTilt,
@@ -25,6 +26,7 @@ import {
   getNoteFontOption,
   getPreferredNoteFont,
   getPreferredNoteSize,
+  MIN_NOTE_WIDTH,
   normalizeDomRects,
   NOTE_FONTS,
   NOTE_SIZE_BASE_PX,
@@ -107,6 +109,17 @@ export function PageAnnotationLayer({
   onUpdateAnnotationRef.current = onUpdateAnnotation;
   const dragPosRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const pendingDragCommitRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  const [resizeBox, setResizeBox] = useState<{ id: string; x: number; width: number } | null>(null);
+  const resizeBoxRef = useRef<{ id: string; x: number; width: number } | null>(null);
+  const pendingResizeCommitRef = useRef<{ id: string; x: number; width: number } | null>(null);
+  const resizingNoteRef = useRef<{
+    id: string;
+    pointerId: number;
+    edge: 'left' | 'right';
+    startX: number;
+    origX: number;
+    origWidth: number;
+  } | null>(null);
   const draggingNoteRef = useRef<{
     id: string;
     pointerId: number;
@@ -245,6 +258,25 @@ export function PageAnnotationLayer({
         if (!draggingNoteRef.current) {
           dragPosRef.current = null;
           setDragPos(null);
+        }
+      }
+    }
+
+    // Clear resize preview once Dexie delivers the committed box (zero snap-back flash)
+    const pendingResize = pendingResizeCommitRef.current;
+    if (pendingResize) {
+      const committed = annotations.find((a) => a.id === pendingResize.id);
+      const isSynced =
+        !committed ||
+        (committed.payload.kind === 'note' &&
+          Math.abs(committed.payload.x - pendingResize.x) < 1e-3 &&
+          committed.payload.width !== undefined &&
+          Math.abs(committed.payload.width - pendingResize.width) < 1e-3);
+      if (isSynced) {
+        pendingResizeCommitRef.current = null;
+        if (!resizingNoteRef.current) {
+          resizeBoxRef.current = null;
+          setResizeBox(null);
         }
       }
     }
@@ -626,6 +658,18 @@ export function PageAnnotationLayer({
     };
 
     const onMove = (e: PointerEvent) => {
+      const resize = resizingNoteRef.current;
+      if (resize && e.pointerId === resize.pointerId) {
+        const rect = layerRef.current?.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        const deltaNormX = (e.clientX - resize.startX) / rect.width;
+        const nextBox = computeResizedNoteBox(resize.edge, resize.origX, resize.origWidth, deltaNormX);
+        const next = { id: resize.id, ...nextBox };
+        resizeBoxRef.current = next;
+        setResizeBox(next);
+        return;
+      }
+
       const drag = draggingNoteRef.current;
       if (!drag || e.pointerId !== drag.pointerId) return;
       const rawDx = e.clientX - drag.startX;
@@ -649,6 +693,41 @@ export function PageAnnotationLayer({
     };
 
     const onUp = (e: PointerEvent) => {
+      const resize = resizingNoteRef.current;
+      if (resize && e.pointerId === resize.pointerId) {
+        resizingNoteRef.current = null;
+        const rect = layerRef.current?.getBoundingClientRect();
+        const finalBox =
+          rect && rect.width > 0
+            ? computeResizedNoteBox(
+                resize.edge,
+                resize.origX,
+                resize.origWidth,
+                (e.clientX - resize.startX) / rect.width,
+              )
+            : resizeBoxRef.current?.id === resize.id
+              ? { x: resizeBoxRef.current.x, width: resizeBoxRef.current.width }
+              : null;
+        if (finalBox) {
+          const target = annotationsRef.current.find((a) => a.id === resize.id);
+          if (target && target.payload.kind === 'note') {
+            const committed = { id: resize.id, x: finalBox.x, width: finalBox.width };
+            resizeBoxRef.current = committed;
+            pendingResizeCommitRef.current = committed;
+            setResizeBox(committed);
+            onUpdateAnnotationRef.current({
+              ...target,
+              payload: { ...target.payload, x: finalBox.x, width: finalBox.width },
+              updatedAt: new Date().toISOString(),
+            });
+            return;
+          }
+        }
+        resizeBoxRef.current = null;
+        setResizeBox(null);
+        return;
+      }
+
       const drag = draggingNoteRef.current;
       if (!drag || e.pointerId !== drag.pointerId) return;
       draggingNoteRef.current = null;
@@ -690,6 +769,15 @@ export function PageAnnotationLayer({
     };
 
     const onCancel = (e: PointerEvent) => {
+      const resize = resizingNoteRef.current;
+      if (resize && e.pointerId === resize.pointerId) {
+        resizingNoteRef.current = null;
+        resizeBoxRef.current = null;
+        pendingResizeCommitRef.current = null;
+        setResizeBox(null);
+        return;
+      }
+
       const drag = draggingNoteRef.current;
       if (!drag || e.pointerId !== drag.pointerId) return;
       draggingNoteRef.current = null;
@@ -880,28 +968,65 @@ export function PageAnnotationLayer({
         const isBeingEdited = selectedNoteId === ann.id;
         const isInteractiveNote = activeTool === 'read' || activeTool === 'note';
         const isDraggingThis = dragPos?.id === ann.id;
-        const displayX = isDraggingThis ? dragPos.x : payload.x;
+        const isResizingThis = resizeBox?.id === ann.id;
+        const displayX = isResizingThis
+          ? resizeBox.x
+          : isDraggingThis
+            ? dragPos.x
+            : payload.x;
         const displayY = isDraggingThis ? dragPos.y : payload.y;
+        const displayWidth = isResizingThis ? resizeBox.width : payload.width;
+
+        const startResize = (
+          edge: 'left' | 'right',
+          e: ReactPointerEvent<HTMLDivElement>,
+        ) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setNoteCursor(null);
+          pendingResizeCommitRef.current = null;
+          const layerRect = layerRef.current?.getBoundingClientRect();
+          const noteEl = e.currentTarget.parentElement;
+          const noteRect = noteEl?.getBoundingClientRect();
+          const measuredWidth =
+            layerRect && layerRect.width > 0 && noteRect && noteRect.width > 0
+              ? Math.max(MIN_NOTE_WIDTH, Math.min(0.98 - payload.x, noteRect.width / layerRect.width))
+              : payload.width ?? 0.35;
+          resizingNoteRef.current = {
+            id: ann.id,
+            pointerId: e.pointerId,
+            edge,
+            startX: e.clientX,
+            origX: payload.x,
+            origWidth: measuredWidth,
+          };
+        };
 
         return (
           <div
             key={ann.id}
             data-note-id={ann.id}
-            title={isInteractiveNote ? 'Click to edit · Drag to move' : undefined}
+            title={
+              isInteractiveNote
+                ? 'Click to edit · Drag to move · Drag side handles to wrap width'
+                : undefined
+            }
             style={{
               left: `${displayX * 100}%`,
               top: `${displayY * 100}%`,
+              width: displayWidth !== undefined ? `${displayWidth * 100}%` : undefined,
               maxWidth: `${Math.max(4, (0.98 - displayX) * 100)}%`,
               transform: `rotate(${payload.tiltDeg}deg)`,
               transformOrigin: '0 0',
             }}
-            className={`${
+            className={`group ${
               isInteractiveNote
                 ? 'pointer-events-auto cursor-grab touch-none rounded-[4px] px-1 -mx-1 py-0.5 -my-0.5 transition-colors hover:bg-[var(--paper)]/75 hover:ring-1 hover:ring-[var(--border-strong)] active:cursor-grabbing'
                 : 'pointer-events-none'
             } absolute z-[3] ${isBeingEdited ? 'opacity-25' : ''} ${
               isDraggingThis ? 'opacity-90' : ''
-            }`}
+            } ${isResizingThis ? 'bg-[var(--paper)]/85 ring-1 ring-[var(--primary)]/60' : ''}`}
             onPointerDown={(e) => {
               if (!isInteractiveNote) return;
               if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -931,6 +1056,43 @@ export function PageAnnotationLayer({
             >
               {payload.text || 'Note'}
             </span>
+
+            {isInteractiveNote && !isBeingEdited && (
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize note left edge"
+                  title="Drag to resize width · Double-click to reset"
+                  onPointerDown={(e) => startResize('left', e)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    commitNotePatch(ann, { width: undefined });
+                  }}
+                  className={`absolute -left-[7px] top-0 bottom-0 z-[5] flex w-[12px] cursor-ew-resize touch-none items-center justify-center transition-opacity ${
+                    isResizingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
+                </div>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize note right edge"
+                  title="Drag to resize width · Double-click to reset"
+                  onPointerDown={(e) => startResize('right', e)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    commitNotePatch(ann, { width: undefined });
+                  }}
+                  className={`absolute -right-[7px] top-0 bottom-0 z-[5] flex w-[12px] cursor-ew-resize touch-none items-center justify-center transition-opacity ${
+                    isResizingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
+                </div>
+              </>
+            )}
           </div>
         );
       })}
@@ -960,13 +1122,20 @@ export function PageAnnotationLayer({
         </div>
       )}
 
-      {/* Active Note Anchor Dot (stays visible while typing or dragging to move) */}
-      {(selectedNote && selectedPayload) || dragPos
+      {/* Active Note Anchor Dot (stays visible while typing, dragging, or resizing) */}
+      {(selectedNote && selectedPayload) || dragPos || resizeBox
         ? (() => {
             const active =
-              (dragPos && annotations.find((a) => a.id === dragPos.id)) || selectedNote;
+              (dragPos && annotations.find((a) => a.id === dragPos.id)) ||
+              (resizeBox && annotations.find((a) => a.id === resizeBox.id)) ||
+              selectedNote;
             if (!active || active.payload.kind !== 'note') return null;
-            const anchorX = dragPos?.id === active.id ? dragPos.x : active.payload.x;
+            const anchorX =
+              resizeBox?.id === active.id
+                ? resizeBox.x
+                : dragPos?.id === active.id
+                  ? dragPos.x
+                  : active.payload.x;
             const anchorY = dragPos?.id === active.id ? dragPos.y : active.payload.y;
             return (
               <span
