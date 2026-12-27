@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  computeOptimalCanvasDpr,
   formatPageRange,
   getDarkPaperFilter,
   getNextPage,
   getPrefetchWindow,
   getPrevPage,
   getVisiblePages,
+  isCompactViewport,
   LruCache,
 } from '../readerUtils';
 
@@ -66,5 +68,20 @@ describe('readerUtils', () => {
     expect(cache.get(1)).toBe('one');
     expect(cache.get(3)).toBe('three');
     expect(onEvict).toHaveBeenCalledWith(2, 'two');
+  });
+
+  it('detects compact phone viewports in both portrait and landscape', () => {
+    expect(isCompactViewport(375, 812)).toBe(true);
+    expect(isCompactViewport(844, 390)).toBe(true);
+    expect(isCompactViewport(1024, 768)).toBe(false);
+    expect(isCompactViewport(1440, 900)).toBe(false);
+  });
+
+  it('caps PDF canvas DPR cleanly on compact and zoomed screens', () => {
+    expect(computeOptimalCanvasDpr(3, 1, true)).toBe(2);
+    expect(computeOptimalCanvasDpr(3, 2, true)).toBe(1.5);
+    expect(computeOptimalCanvasDpr(1, 1, true)).toBe(1);
+    expect(computeOptimalCanvasDpr(3, 1, false)).toBe(2.5);
+    expect(computeOptimalCanvasDpr(3, 2, false)).toBe(2);
   });
 });
