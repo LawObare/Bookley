@@ -7,6 +7,7 @@ import {
   buildHandStrikePath,
   buildHandUnderlinePath,
   buildInkSvgPath,
+  computeResizedNoteBox,
   computeScaledInkWidth,
   computeScaledNoteFontPx,
   deterministicNoteTilt,
@@ -236,5 +237,21 @@ describe('annotationUtils', () => {
     expect(rects).toHaveLength(1);
     expect(rects[0].x).toBe(0);
     expect(rects[0].width).toBeCloseTo(80 / 500, 3);
+  });
+
+  it('computes resized note box geometry for left and right edges within page bounds', () => {
+    // Squeeze right edge inward keeps x pinned
+    expect(computeResizedNoteBox('right', 0.2, 0.4, -0.15)).toEqual({ x: 0.2, width: 0.25 });
+    // Widen right edge clamps at right page margin (0.98)
+    expect(computeResizedNoteBox('right', 0.7, 0.2, 0.3)).toEqual({ x: 0.7, width: 0.28 });
+    // Squeeze right edge below minimum clamps to MIN_NOTE_WIDTH (0.06)
+    expect(computeResizedNoteBox('right', 0.3, 0.2, -0.5)).toEqual({ x: 0.3, width: 0.06 });
+
+    // Squeeze left edge inward pins the right edge (0.2 + 0.4 = 0.6)
+    expect(computeResizedNoteBox('left', 0.2, 0.4, 0.1)).toEqual({ x: 0.3, width: 0.3 });
+    // Expand left edge beyond left margin clamps x >= 0.01 while pinning right edge
+    expect(computeResizedNoteBox('left', 0.1, 0.3, -0.25)).toEqual({ x: 0.01, width: 0.39 });
+    // Squeeze left edge past minimum width clamps to 0.06 while pinning right edge
+    expect(computeResizedNoteBox('left', 0.2, 0.2, 0.5)).toEqual({ x: 0.34, width: 0.06 });
   });
 });
