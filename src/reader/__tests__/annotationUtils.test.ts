@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnnotationRecord } from '@/db/schema';
 import {
   applyEraserSegment,
+  buildHandArrowPath,
   buildHandCirclePath,
   buildHandHighlightPath,
   buildHandStrikePath,
@@ -16,6 +17,7 @@ import {
   getHighlightOpacity,
   getNoteFontFamily,
   getSvgPathFromStroke,
+  getUnionNormalizedRect,
   HIGHLIGHTER_TINTS,
   mergeNearbyLineRects,
   normalizeDomRects,
@@ -253,5 +255,32 @@ describe('annotationUtils', () => {
     expect(computeResizedNoteBox('left', 0.1, 0.3, -0.25)).toEqual({ x: 0.01, width: 0.39 });
     // Squeeze left edge past minimum width clamps to 0.06 while pinning right edge
     expect(computeResizedNoteBox('left', 0.2, 0.2, 0.5)).toEqual({ x: 0.34, width: 0.06 });
+  });
+
+  it('computes union rects and hand-drawn arrows pointing from underlined words to notes', () => {
+    expect(getUnionNormalizedRect([])).toBeNull();
+    const union = getUnionNormalizedRect([
+      { x: 0.2, y: 0.3, width: 0.1, height: 0.02 },
+      { x: 0.28, y: 0.32, width: 0.12, height: 0.03 },
+    ]);
+    expect(union?.x).toBeCloseTo(0.2, 6);
+    expect(union?.y).toBeCloseTo(0.3, 6);
+    expect(union?.width).toBeCloseTo(0.2, 6);
+    expect(union?.height).toBeCloseTo(0.05, 6);
+
+    const anchor = { x: 0.3, y: 0.4, width: 0.1, height: 0.02 };
+    const above = buildHandArrowPath(anchor, { x: 0.28, y: 0.32 }, 'arrow-1', 1200);
+    const below = buildHandArrowPath(anchor, { x: 0.28, y: 0.48 }, 'arrow-2', 1200);
+    const right = buildHandArrowPath(anchor, { x: 0.52, y: 0.4 }, 'arrow-3', 1200);
+    const left = buildHandArrowPath(anchor, { x: 0.05, y: 0.4, width: 0.15 }, 'arrow-4', 1200);
+
+    for (const path of [above, below, right, left]) {
+      expect(path).toBeTruthy();
+      expect(path).toContain('Q ');
+      expect(path).toContain('L ');
+    }
+
+    // Directly overlapping anchor should suppress tiny tangled micro-arrow
+    expect(buildHandArrowPath(anchor, { x: 0.35, y: 0.39 }, 'arrow-close', 1200)).toBeNull();
   });
 });
