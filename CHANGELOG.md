@@ -3,6 +3,21 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-27
+
+Mobile reader and bookshelf overhaul, desktop auto-updater, smoother page turns, and zero-flash zoom transitions.
+
+### Added
+- **Desktop Auto-Updater**: Silent Tauri v2 updater (`tauri-plugin-updater` and `tauri-plugin-process`) backed by signed `latest.json` manifests, with a quiet Library footer check and top notification bar.
+- **Automated Releases & Linux Store Packaging**: GitHub Actions release pipeline producing signed Linux AppImage + `.sig` + `latest.json`, `.deb`, signed Android APK, and `SHA256SUMS.txt`; Flatpak manifest, validated AppStream metadata, XDG `.desktop` entry, `core24` Snapcraft config, and reproducible `scripts/prepare-android.mjs`.
+- **Reader Caching & Mobile Actions**: Bounded LRU page bitmap cache (`sharedPageBitmapCache`) with background neighbor page pre-rendering and a one-tap `Copy` button in the mobile selection action pill.
+
+### Fixed
+- **Zoom Blackout Flashes & Swipe Smoothness**: Eliminated dark/blackout flashes during zoom in/out via synchronous frame-1 bitmap blitting, double-buffered offscreen canvas rendering, and matching paper backdrops; smoothed fast page-flip swipes by deferring heavy PDF.js re-renders during active Grabfold turns.
+- **Lookup Arrows & Note Polish**: Kept lookup-note ink arrows strictly outside both underlined word and rendered note bounding boxes (measuring real rendered note boxes and suppressing overlapping micro-arrows), and hid resting side resize bars on handwritten notes.
+- **Mobile Highlighting, Notes & Page Flips**: Rebuilt mobile Highlight/Markup on a direct touch-sweep visual word-box engine with native selection suppression (`.textLayer.no-select`); restored Grabfold page flips on mobile (`Soft Fold` / `3D Curl`) with pinch-cancel and soft-keyboard resize lock; fixed mobile Note creation/editing with a keyboard-docked composer sheet and backdrop debounce.
+- **Mobile Zoom Anchoring, Chrome & Bookshelves**: Fixed zoom pop-to-top-left by anchoring to the active `[data-page-canvas]` with synchronous `fallbackRatio` sizing; moved the mobile zoom pill into the top header bar and prevented overlapping selection context menus/cards; fixed mobile 4-book shelf squeezing and plant prop overlap via worst-case width tier packing.
+
 ## [0.1.0] - 2026-12-27
 
 Initial release of Bookley — offline-first personal PDF reader and customizable library for Linux desktop and Android.
