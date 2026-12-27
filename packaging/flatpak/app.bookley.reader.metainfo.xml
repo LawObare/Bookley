@@ -46,6 +46,15 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.2" date="2026-12-27">
+      <description>
+        <p>Named bookmarks in the reader and panels, plus expanded project documentation and feature screenshots.</p>
+        <ul>
+          <li>Name or rename bookmarks directly from a compact ribbon popover or inline inside the Bookmarks panel and mobile sheet</li>
+          <li>Preserve custom bookmark labels across local IndexedDB storage, full-library backups, and per-book JSON exports</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-27">
       <description>
         <p>Mobile reader and bookshelf overhaul, desktop auto-updater, smoother page turns, and zero-flash zoom transitions.</p>
