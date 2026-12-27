@@ -139,10 +139,13 @@ interface SelectionLookupPopoverProps {
 const POPOVER_WIDTH = 376;
 const POPOVER_MAX_HEIGHT = 430;
 
-function trimForNote(text: string): string {
-  const firstSentence = text.split(/(?<=[.!?])\s+/)[0] ?? text;
-  const trimmed = firstSentence.replace(/\.$/, '').trim();
-  return trimmed.length > 72 ? `${trimmed.slice(0, 72).trim()}…` : trimmed;
+function formatNoteText(text: string, firstSentenceOnly = false): string {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!firstSentenceOnly || cleaned.length <= 220) {
+    return cleaned;
+  }
+  const firstSentence = cleaned.split(/(?<=[.!?])\s+/)[0] ?? cleaned;
+  return firstSentence.trim();
 }
 
 export function SelectionLookupPopover({
@@ -438,7 +441,7 @@ export function SelectionLookupPopover({
                                 title="Add as note above selection"
                                 aria-label="Add definition as note"
                                 onClick={() =>
-                                  onInsertNote(trimForNote(rankedDict.bestMatch!.definition))
+                                  onInsertNote(formatNoteText(rankedDict.bestMatch!.definition))
                                 }
                                 className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
                               >
@@ -512,7 +515,7 @@ export function SelectionLookupPopover({
                                               title="Add as note above selection"
                                               aria-label="Add definition as note"
                                               onClick={() =>
-                                                onInsertNote(trimForNote(def.definition))
+                                                onInsertNote(formatNoteText(def.definition))
                                               }
                                               className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
                                             >
@@ -554,7 +557,7 @@ export function SelectionLookupPopover({
                                     type="button"
                                     title="Add as note above selection"
                                     aria-label="Add definition as note"
-                                    onClick={() => onInsertNote(trimForNote(def.definition))}
+                                    onClick={() => onInsertNote(formatNoteText(def.definition))}
                                     className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
                                   >
                                     <NotePencil size={14} />
@@ -615,7 +618,7 @@ export function SelectionLookupPopover({
                         type="button"
                         title="Add summary as note above selection"
                         aria-label="Add summary as note"
-                        onClick={() => onInsertNote(trimForNote(displayedWiki.extract))}
+                        onClick={() => onInsertNote(formatNoteText(displayedWiki.extract, true))}
                         className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-muted)] hover:bg-[var(--primary-tint)] hover:text-[var(--primary)]"
                       >
                         <NotePencil size={14} />
