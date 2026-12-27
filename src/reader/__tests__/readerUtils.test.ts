@@ -10,6 +10,8 @@ import {
   getVisiblePages,
   isCompactViewport,
   LruCache,
+  MAX_BOOKMARK_LABEL_LENGTH,
+  normalizeBookmarkLabel,
 } from '../readerUtils';
 
 describe('readerUtils', () => {
@@ -103,5 +105,21 @@ describe('readerUtils', () => {
     expect(computePageDisplaySize(null, 0.75, 360, 640, 1, true)).toBeNull();
     expect(computePageDisplaySize(null, 0.75, 8, 640, 1.5, false)).toBeNull();
     expect(computePageDisplaySize(null, undefined, 360, 640, 1.5, false)).toBeNull();
+  });
+
+  it('normalizes bookmark labels with whitespace cleanup, bounds, and page fallback', () => {
+    expect(normalizeBookmarkLabel('  Key   theorem  ', 12)).toBe('Key theorem');
+    expect(normalizeBookmarkLabel('', 12)).toBe('Page 12');
+    expect(normalizeBookmarkLabel('   \t\n  ', 7)).toBe('Page 7');
+
+    const overlong = `  ${'a'.repeat(MAX_BOOKMARK_LABEL_LENGTH - 1)}   extra words  `;
+    const clamped = normalizeBookmarkLabel(overlong, 4);
+    expect(clamped.length).toBeLessThanOrEqual(MAX_BOOKMARK_LABEL_LENGTH);
+    expect(clamped.endsWith(' ')).toBe(false);
+    expect(clamped).toBe('a'.repeat(MAX_BOOKMARK_LABEL_LENGTH - 1));
+
+    expect(normalizeBookmarkLabel('   ', 0)).toBe('Page 1');
+    expect(normalizeBookmarkLabel('   ', -5)).toBe('Page 1');
+    expect(normalizeBookmarkLabel('', Number.NaN)).toBe('Page 1');
   });
 });
