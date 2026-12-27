@@ -45,6 +45,7 @@ import type { ThemeMode } from '@/hooks/useTheme';
 import { BookCover } from './BookCover';
 import { getBookProgressPercent } from './colorUtils';
 import { CoverGrid } from './CoverGrid';
+import { LicensesModal } from './LicensesModal';
 import {
   isShelfDecorId,
   MAX_DECOR_PER_SHELF,
@@ -121,6 +122,7 @@ export function LibraryView({
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [showLicenses, setShowLicenses] = useState(false);
   const [pendingPasswordFile, setPendingPasswordFile] = useState<{
     file: File;
     incorrect: boolean;
@@ -332,6 +334,10 @@ export function LibraryView({
         setCustomizingTarget({ open: false, category: null });
         return true;
       }
+      if (showLicenses) {
+        setShowLicenses(false);
+        return true;
+      }
       if (showNewShelf) {
         setShowNewShelf(false);
         return true;
@@ -360,6 +366,7 @@ export function LibraryView({
     coverEditingBook,
     detailsBook,
     customizingTarget.open,
+    showLicenses,
     showNewShelf,
   ]);
 
@@ -784,30 +791,42 @@ export function LibraryView({
         )}
       </main>
 
-      {/* Quiet Backup Footer */}
-      <footer className="safe-pb mx-auto flex w-full max-w-[1180px] items-center justify-end gap-3 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
-        {(books.length > 0 || categories.length > 0) && (
-          <>
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="transition-colors hover:text-[var(--ink)]"
-            >
-              Export backup
-            </button>
-            <span aria-hidden="true" className="opacity-50">
-              ·
-            </span>
-          </>
-        )}
+      {/* Quiet Footer: Licenses & Backup */}
+      <footer className="safe-pb mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
         <button
           type="button"
-          onClick={() => backupInputRef.current?.click()}
+          onClick={() => setShowLicenses(true)}
           className="transition-colors hover:text-[var(--ink)]"
         >
-          Import backup
+          Licenses
         </button>
+
+        <div className="flex items-center gap-3">
+          {(books.length > 0 || categories.length > 0) && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="transition-colors hover:text-[var(--ink)]"
+              >
+                Export backup
+              </button>
+              <span aria-hidden="true" className="opacity-50">
+                ·
+              </span>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => backupInputRef.current?.click()}
+            className="transition-colors hover:text-[var(--ink)]"
+          >
+            Import backup
+          </button>
+        </div>
       </footer>
+
+      {showLicenses && <LicensesModal onClose={() => setShowLicenses(false)} />}
 
       {/* Drag-and-drop overlay */}
       {isDragging && (
