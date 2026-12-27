@@ -693,9 +693,13 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     [pushUndoSnapshot],
   );
 
-  const handleUpdateAnnotation = useCallback((record: AnnotationRecord) => {
-    void db.annotations.put(record);
-  }, []);
+  const handleUpdateAnnotation = useCallback(
+    (record: AnnotationRecord) => {
+      pushUndoSnapshot();
+      void db.annotations.put(record);
+    },
+    [pushUndoSnapshot],
+  );
 
   const handleDeleteAnnotation = useCallback(
     (id: string) => {
@@ -824,7 +828,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         event.preventDefault();
         void handleToggleBookmark();
       } else if (event.key === 'Escape') {
-        if (showSearch) {
+        if (lookupState) {
+          setLookupState(null);
+        } else if (selectionMenu) {
+          setSelectionMenu(null);
+        } else if (showSearch) {
           setShowSearch(false);
         } else if (showSettings) {
           setShowSettings(false);
@@ -845,6 +853,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     handleToggleBookmark,
     handleUndo,
     handleRedo,
+    lookupState,
+    selectionMenu,
     showSearch,
     showSettings,
     mobileSheetTab,
