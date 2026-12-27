@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { CaretLeft, CaretRight, PaintBrush, Trash } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, PaintBrush, Plus, Trash } from '@phosphor-icons/react';
 import type {
   BookRecord,
   BookShelf,
@@ -43,6 +43,7 @@ interface StandingBookshelfProps {
   ) => void;
   onExportNotes: (book: BookRecord) => void;
   onDeleteBook: (book: BookRecord) => void;
+  onAddPdfToCategory?: (categoryId: string | null) => void;
   onCustomizeCategory: (category: ShelfCategoryRecord | null) => void;
   onDeleteCategory: (category: ShelfCategoryRecord) => void;
 }
@@ -143,6 +144,7 @@ export function StandingBookshelf({
   onMoveDecor,
   onExportNotes,
   onDeleteBook,
+  onAddPdfToCategory,
   onCustomizeCategory,
   onDeleteCategory,
 }: StandingBookshelfProps) {
@@ -643,6 +645,17 @@ export function StandingBookshelf({
                 </h2>
 
                 <div className="flex items-center gap-1">
+                  {onAddPdfToCategory && (
+                    <button
+                      type="button"
+                      onClick={() => onAddPdfToCategory(group.category ? group.category.id : null)}
+                      title={`Add PDF to ${group.label}`}
+                      aria-label={`Add PDF to ${group.label}`}
+                      className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[6px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:h-[30px] sm:w-[30px]"
+                    >
+                      <Plus size={15} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onCustomizeCategory(group.category)}
@@ -776,7 +789,8 @@ export function StandingBookshelf({
                       style={{
                         width: isSelected ? W : T,
                         height: H,
-                        transformStyle: 'preserve-3d',
+                        perspective: '1400px',
+                        perspectiveOrigin: '50% 32%',
                       }}
                       role="button"
                       tabIndex={0}
@@ -940,6 +954,8 @@ export function StandingBookshelf({
                             ...faceBase(W, H),
                             transform: `translateZ(${-T / 2}px) rotateY(180deg)`,
                             backgroundColor: book.coverColor,
+                            backgroundImage:
+                              'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.08) 100%)',
                             borderRadius: 4,
                           }}
                         />
@@ -1072,7 +1088,6 @@ export function StandingBookshelf({
                       className={`relative flex min-h-[234px] flex-nowrap items-end gap-[6px] overflow-visible px-5 pt-10 pb-[18px] sm:min-h-[252px] sm:px-12 sm:pt-9 sm:pb-[14px] ${
                         tierHasSelectedBook ? 'z-20' : 'z-[2]'
                       }`}
-                      style={{ perspective: '1800px', perspectiveOrigin: '50% 32%' }}
                     >
                       {group.books.length === 0 ? (
                         <p className="self-center py-8 text-[13.5px] text-white/55">
