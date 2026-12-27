@@ -119,6 +119,68 @@ export async function exportFullLibraryBackup(): Promise<string> {
   return JSON.stringify(backup, null, 2);
 }
 
+export type BackupFileKind = 'book-notes' | 'full-backup' | 'invalid';
+
+/** Detects whether JSON text is a single-book notes export or a full library backup. */
+export function detectBackupKind(jsonText: string): BackupFileKind {
+  try {
+    const parsed = JSON.parse(jsonText) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.schemaVersion !== 1) {
+      return 'invalid';
+    }
+    if (
+      parsed.book &&
+      typeof parsed.book === 'object' &&
+      !Array.isArray(parsed.books)
+    ) {
+      return 'book-notes';
+    }
+    if (
+      Array.isArray(parsed.books) &&
+      Array.isArray(parsed.annotations) &&
+      Array.isArray(parsed.bookmarks)
+    ) {
+      return 'full-backup';
+    }
+    return 'invalid';
+  } catch {
+    return 'invalid';
+  }
+}
+
+/**
+ * Remaps annotation and bookmark `bookId`s from a backup onto local books matched by PDF
+ * `fingerprint`, so restoring a backup on a second device attaches notes to the right books.
+ */
+export function remapBackupRecordsByFingerprint(
+  backupBooks: Array<Pick<BookRecord, 'id' | 'fingerprint'>>,
+  localBooks: Array<Pick<BookRecord, 'id' | 'fingerprint'>>,
+  incomingAnnotations: AnnotationRecord[],
+  incomingBookmarks: BookmarkRecord[],
+): { annotations: AnnotationRecord[]; bookmarks: BookmarkRecord[] } {
+  const localIdByFingerprint = new Map<string, string>();
+  for (const book of localBooks) {
+    localIdByFingerprint.set(book.fingerprint, book.id);
+  }
+  const bookIdMap = new Map<string, string>();
+  for (const bBook of backupBooks) {
+    const localId = localIdByFingerprint.get(bBook.fingerprint);
+    if (localId) {
+      bookIdMap.set(bBook.id, localId);
+    }
+  }
+  return {
+    annotations: incomingAnnotations.map((ann) => {
+      const mapped = bookIdMap.get(ann.bookId);
+      return mapped ? { ...ann, bookId: mapped } : ann;
+    }),
+    bookmarks: incomingBookmarks.map((bm) => {
+      const mapped = bookIdMap.get(bm.bookId);
+      return mapped ? { ...bm, bookId: mapped } : bm;
+    }),
+  };
+}
+
 export async function importFullLibraryBackup(jsonText: string): Promise<{ mergedAnnotations: number; mergedBookmarks: number }> {
   const parsed = JSON.parse(jsonText) as Partial<BookleyFullBackup>;
   if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed.annotations) || !Array.isArray(parsed.bookmarks)) {
@@ -133,26 +195,59 @@ export async function importFullLibraryBackup(jsonText: string): Promise<{ merge
     await db.categories.bulkPut(parsed.categories);
   }
 
+  const localBooks = await db.books.toArray();
+  const remapped = remapBackupRecordsByFingerprint(
+    Array.isArray(parsed.books) ? parsed.books : [],
+    localBooks,
+    parsed.annotations,
+    parsed.bookmarks,
+  );
+
   const localAnnotations = await db.annotations.toArray();
-  const mergedAnnotations = mergeAnnotations(localAnnotations, parsed.annotations);
+  const mergedAnnotations = mergeAnnotations(localAnnotations, remapped.annotations);
   await db.annotations.bulkPut(mergedAnnotations);
 
-  if (parsed.bookmarks.length > 0) {
-    await db.bookmarks.bulkPut(parsed.bookmarks);
+  if (remapped.bookmarks.length > 0) {
+    await db.bookmarks.bulkPut(remapped.bookmarks);
   }
 
   return {
-    mergedAnnotations: parsed.annotations.length,
-    mergedBookmarks: parsed.bookmarks.length,
+    mergedAnnotations: remapped.annotations.length,
+    mergedBookmarks: remapped.bookmarks.length,
   };
 }
 
 export function triggerJsonDownload(filename: string, contents: string) {
-  const blob = new Blob([contents], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
+  const browserDownload = () => {
+    const blob = new Blob([contents], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Defer revocation so WebKitGTK / mobile WebViews never abort the download
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  void (async () => {
+    try {
+      const { Capacitor } = await import('@capacitor/core');
+      if (Capacitor.isNativePlatform()) {
+        const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem');
+        await Filesystem.writeFile({
+          path: `Bookley/${filename}`,
+          data: contents,
+          directory: Directory.Documents,
+          encoding: Encoding.UTF8,
+          recursive: true,
+        });
+        return;
+      }
+    } catch {
+      // Fall back to standard browser download
+    }
+    browserDownload();
+  })();
 }
