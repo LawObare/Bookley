@@ -2,7 +2,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { InvalidPdfError, PdfPasswordRequiredError } from '@/db/importPdf';
 import type { BookRecord } from '@/db/schema';
-import { readPdfBytes } from '@/db/storage';
+import { getPdfUrl, readPdfBytes } from '@/db/storage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -21,11 +21,13 @@ export async function openPdfDocument(
   book: BookRecord,
   password?: string,
 ): Promise<PdfDocumentHandle> {
-  const bytes = await readPdfBytes(book.id, book.storageKind);
-  const loadingTask = pdfjsLib.getDocument({
-    data: new Uint8Array(bytes),
-    password,
-  });
+  const url = await getPdfUrl(book.id, book.storageKind);
+  const loadingTask = url
+    ? pdfjsLib.getDocument({ url, password })
+    : pdfjsLib.getDocument({
+        data: new Uint8Array(await readPdfBytes(book.id, book.storageKind)),
+        password,
+      });
 
   try {
     const doc = await loadingTask.promise;
