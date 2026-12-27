@@ -33,13 +33,13 @@ interface SelectionLookupButtonProps {
   text: string;
   isMobile?: boolean;
   chromeHidden?: boolean;
-  isZoomed?: boolean;
   onLookup: () => void;
+  onCopy?: () => void;
 }
 
 /**
  * Floating lookup trigger shown in Read mode:
- * - On mobile: calm pill clear of both Android selection handles and WritingDock.
+ * - On mobile: calm pill clear of both Android selection handles and WritingDock, with optional Copy button.
  * - On desktop: compact magnifying-glass icon floating above the selected text.
  */
 export function SelectionLookupButton({
@@ -47,8 +47,8 @@ export function SelectionLookupButton({
   text,
   isMobile = false,
   chromeHidden = false,
-  isZoomed = false,
   onLookup,
+  onCopy,
 }: SelectionLookupButtonProps) {
   const pos = useMemo(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
@@ -66,20 +66,10 @@ export function SelectionLookupButton({
   const preview = text.length > 28 ? `${text.slice(0, 28).trim()}…` : text;
 
   if (isMobile) {
-    const placeTop = !isZoomed && anchorRect.top >= 120;
+    const placeTop = anchorRect.top >= 115;
     return createPortal(
-      <button
-        type="button"
+      <div
         data-note-editor="true"
-        aria-label={`Look up “${preview}”`}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onLookup();
-        }}
         style={
           placeTop
             ? { top: 'calc(58px + env(safe-area-inset-top, 0px))' }
@@ -89,11 +79,45 @@ export function SelectionLookupButton({
                   : 'calc(112px + env(safe-area-inset-bottom, 0px))',
               }
         }
-        className="fixed left-1/2 z-[64] inline-flex h-[38px] max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] px-4 text-[13px] font-semibold text-[var(--primary)] shadow-[0_8px_22px_rgba(35,26,29,0.22)] transition-colors active:bg-[var(--primary)] active:text-[var(--primary-ink)]"
+        className="fixed left-1/2 z-[64] inline-flex h-[38px] max-w-[calc(100vw-32px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-[var(--border-strong)] bg-[var(--paper)] shadow-[0_8px_22px_rgba(35,26,29,0.22)]"
       >
-        <MagnifyingGlass size={15} weight="bold" className="shrink-0" aria-hidden="true" />
-        <span className="truncate">Look up “{preview}”</span>
-      </button>,
+        <button
+          type="button"
+          aria-label={`Look up “${preview}”`}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onLookup();
+          }}
+          className={`inline-flex h-full min-w-0 items-center gap-2 pl-4 text-[13px] font-semibold text-[var(--primary)] transition-colors active:bg-[var(--primary)] active:text-[var(--primary-ink)] ${
+            onCopy ? 'pr-3' : 'pr-4'
+          }`}
+        >
+          <MagnifyingGlass size={15} weight="bold" className="shrink-0" aria-hidden="true" />
+          <span className="truncate">Look up “{preview}”</span>
+        </button>
+        {onCopy && (
+          <button
+            type="button"
+            aria-label="Copy selection"
+            title="Copy"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onCopy();
+            }}
+            className="inline-flex h-full w-[40px] shrink-0 items-center justify-center border-l border-[var(--border)] text-[var(--ink-secondary)] transition-colors active:bg-[var(--desk)]"
+          >
+            <Copy size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>,
       document.body,
     );
   }
