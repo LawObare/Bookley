@@ -82,7 +82,7 @@ import {
   SelectionLookupPopover,
   type SelectionRect,
 } from './SelectionLookupPopover';
-import { cleanLookupQuery } from './webLookup';
+import { cleanLookupQuery, type LookupContext } from './webLookup';
 import { WritingDock } from './WritingDock';
 
 interface PageSelectionPayload {
@@ -90,6 +90,7 @@ interface PageSelectionPayload {
   anchorRect: SelectionRect;
   pageNumber?: number;
   noteAnchor?: { x: number; y: number };
+  context?: LookupContext;
 }
 
 interface ReaderViewProps {
@@ -522,6 +523,45 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       }
     }
 
+    let context: LookupContext | undefined;
+    const textLayer = pageEl.querySelector('.textLayer');
+    if (textLayer) {
+      let fullText = '';
+      let selStart = -1;
+      let selEnd = -1;
+      const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
+      let current = walker.nextNode();
+      while (current) {
+        const val = current.textContent ?? '';
+        if (val.length > 0) {
+          if (fullText.length > 0 && !/\s$/.test(fullText) && !/^\s/.test(val)) {
+            fullText += ' ';
+          }
+          const nodeStart = fullText.length;
+          if (current === range.startContainer) {
+            selStart = nodeStart + range.startOffset;
+          }
+          if (current === range.endContainer) {
+            selEnd = nodeStart + range.endOffset;
+          }
+          fullText += val;
+        }
+        current = walker.nextNode();
+      }
+      if (selStart >= 0 && selEnd >= selStart) {
+        const rawBefore = fullText.slice(Math.max(0, selStart - 140), selStart);
+        const rawAfter = fullText.slice(selEnd, Math.min(fullText.length, selEnd + 140));
+        const beforeParts = rawBefore.split(/[.!?]\s+/);
+        const before = (beforeParts[beforeParts.length - 1] ?? '').replace(/\s+/g, ' ').trim();
+        const afterMatch = rawAfter.match(/^(.*?[.!?])(?:\s|$)/);
+        const after = (afterMatch ? afterMatch[1] : rawAfter).replace(/\s+/g, ' ').trim();
+        const sentence = `${before} ${text} ${after}`.replace(/\s+/g, ' ').trim();
+        if (before || after) {
+          context = { sentence, before, after };
+        }
+      }
+    }
+
     return {
       text,
       anchorRect: {
@@ -532,6 +572,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       },
       pageNumber,
       noteAnchor,
+      context,
     };
   }, []);
 
@@ -1365,6 +1406,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
                 anchorRect: mobileSelection.anchorRect,
                 pageNumber: mobileSelection.pageNumber,
                 noteAnchor: mobileSelection.noteAnchor,
+                context: mobileSelection.context,
               });
               setMobileSelection(null);
             }}
@@ -1450,6 +1492,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               anchorRect: selectionMenu.anchorRect,
               pageNumber: selectionMenu.pageNumber,
               noteAnchor: selectionMenu.noteAnchor,
+              context: selectionMenu.context,
             });
             setSelectionMenu(null);
           }}
@@ -1473,6 +1516,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         <SelectionLookupPopover
           query={lookupState.query}
           anchorRect={lookupState.anchorRect}
+          context={lookupState.context}
           canInsertNote={Boolean(lookupState.pageNumber && lookupState.noteAnchor)}
           onInsertNote={(shortText) => {
             if (!lookupState.pageNumber || !lookupState.noteAnchor) return;
