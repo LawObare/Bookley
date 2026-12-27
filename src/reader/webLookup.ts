@@ -29,6 +29,28 @@ export interface WikiSummary {
   extract: string;
   thumbnailUrl?: string;
   url?: string;
+  isDisambiguation?: boolean;
+}
+
+export interface LookupContext {
+  sentence: string;
+  before: string;
+  after: string;
+}
+
+export interface ContextualDefinition {
+  partOfSpeech: string;
+  definition: string;
+  example?: string;
+  synonyms: string[];
+  score: number;
+  reason?: string;
+}
+
+export interface RankedDictionary {
+  bestMatch: ContextualDefinition | null;
+  otherMeanings: DictionaryMeaning[];
+  otherCount: number;
 }
 
 export type LookupStatus = 'ok' | 'empty' | 'offline' | 'error';
@@ -302,7 +324,265 @@ export function parseWikipediaSummaryResponse(json: unknown): WikiSummary | null
       ? contentUrls.desktop.page
       : undefined;
 
-  return { title, description, extract, thumbnailUrl, url };
+  const isDisambiguation =
+    obj.type === 'disambiguation' ||
+    /may refer to:?\s*$/i.test(extract) ||
+    /topics referred to by the same term/i.test(description ?? '');
+
+  return { title, description, extract, thumbnailUrl, url, isDisambiguation };
+}
+
+const DETERMINERS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'my', 'your', 'his', 'her', 'its',
+  'our', 'their', 'some', 'any', 'every', 'each', 'many', 'few', 'several', 'no', 'another',
+  'such',
+]);
+
+const VERB_PRECEDERS = new Set([
+  'to', 'will', 'would', 'shall', 'should', 'can', 'could', 'may', 'might', 'must',
+  'do', 'does', 'did', "don't", "doesn't", "didn't", 'never', 'always', 'often',
+  'also', 'still', 'just',
+]);
+
+const SUBJECT_PRONOUNS = new Set([
+  'i', 'you', 'we', 'they', 'he', 'she', 'it', 'who', 'that', 'which',
+]);
+
+const PREPOSITIONS = new Set([
+  'in', 'on', 'at', 'with', 'into', 'onto', 'from', 'over', 'through', 'about', 'for',
+  'out', 'up', 'down', 'off', 'by', 'to', 'against',
+]);
+
+const DEGREE_ADVERBS = new Set([
+  'very', 'quite', 'rather', 'so', 'too', 'more', 'most', 'less', 'least', 'extremely',
+  'highly', 'fairly', 'really', 'somewhat',
+]);
+
+const LINKING_VERBS = new Set([
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'seem', 'seems', 'seemed',
+  'become', 'becomes', 'became', 'feel', 'feels', 'felt', 'look', 'looks',
+  'appear', 'appears', 'remain', 'remains',
+]);
+
+const NON_PLURAL_S_WORDS = new Set(['this', 'is', 'was', 'as', 'has', 'his', 'its']);
+
+const CONTEXT_STOP_WORDS = new Set([
+  'with', 'from', 'that', 'this', 'they', 'them', 'their', 'there', 'where', 'when',
+  'what', 'which', 'while', 'have', 'been', 'were', 'would', 'could', 'should', 'will',
+  'into', 'onto', 'over', 'under', 'about', 'after', 'before', 'many', 'much', 'more',
+  'most', 'some', 'such', 'than', 'then', 'only', 'also', 'just', 'like', 'make', 'very',
+  'even', 'still', 'back', 'down', 'through', 'between', 'because', 'these', 'those',
+]);
+
+function tokenizeWords(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z][a-z'’-]*/g) ?? []).map((t) => t.replace(/’/g, "'"));
+}
+
+/**
+ * Ranks dictionary meanings against the surrounding sentence using part-of-speech cues,
+ * preposition/collocation matches (e.g. "revel in"), context keyword overlap, and a gentle
+ * demotion for archaic/obsolete senses.
+ */
+export function rankDictionaryForContext(
+  entry: DictionaryEntry,
+  context?: LookupContext,
+): RankedDictionary {
+  const totalDefs = entry.meanings.reduce((acc, m) => acc + m.definitions.length, 0);
+  if (!context || (!context.before.trim() && !context.after.trim())) {
+    return { bestMatch: null, otherMeanings: entry.meanings, otherCount: totalDefs };
+  }
+
+  const targetLower = entry.word.toLowerCase();
+  const beforeWords = tokenizeWords(context.before);
+  const afterWords = tokenizeWords(context.after);
+  const prev1 = beforeWords[beforeWords.length - 1] ?? '';
+  const prev2 = beforeWords[beforeWords.length - 2] ?? '';
+  const next1 = afterWords[0] ?? '';
+
+  const sentenceTokens = Array.from(
+    new Set(
+      tokenizeWords(context.sentence).filter(
+        (tok) => tok.length >= 4 && tok !== targetLower && !CONTEXT_STOP_WORDS.has(tok),
+      ),
+    ),
+  );
+
+  const isNextPrep = next1 !== '' && PREPOSITIONS.has(next1);
+  const isPluralSubjectBefore =
+    prev1.length >= 4 && prev1.endsWith('s') && !NON_PLURAL_S_WORDS.has(prev1);
+  const endsWithLy = targetLower.endsWith('ly') && targetLower.length > 3;
+
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const nextPrepParenRe = isNextPrep ? new RegExp(`\\(${esc(next1)}\\b`, 'i') : null;
+  const collocationRe = isNextPrep
+    ? new RegExp(`\\b${esc(targetLower)}\\s+${esc(next1)}\\b`, 'i')
+    : null;
+  const nextPrepWordRe = isNextPrep ? new RegExp(`\\b${esc(next1)}\\b`, 'i') : null;
+
+  interface ScoredCandidate {
+    meaningIdx: number;
+    defIdx: number;
+    pos: string;
+    def: DictionaryDefinition;
+    synonyms: string[];
+    score: number;
+    reason?: string;
+  }
+
+  const candidates: ScoredCandidate[] = [];
+
+  entry.meanings.forEach((meaning, meaningIdx) => {
+    const pos = meaning.partOfSpeech.toLowerCase();
+    let posScore = 0;
+    let posReason: string | undefined;
+
+    const determinerBefore =
+      DETERMINERS.has(prev1) ||
+      (DETERMINERS.has(prev2) && !VERB_PRECEDERS.has(prev1) && !PREPOSITIONS.has(prev1));
+
+    if (determinerBefore) {
+      if (pos === 'noun') {
+        const strongNounAfter = !next1 || isNextPrep || LINKING_VERBS.has(next1);
+        posScore += DETERMINERS.has(prev1)
+          ? strongNounAfter
+            ? 5
+            : 4
+          : strongNounAfter
+            ? 4.5
+            : 3.5;
+        posReason = 'Used as a noun here';
+      } else if (pos === 'verb') {
+        posScore -= 2;
+      }
+    } else if (prev1 === 'to' || VERB_PRECEDERS.has(prev1) || SUBJECT_PRONOUNS.has(prev1)) {
+      if (pos === 'verb') {
+        posScore += prev1 === 'to' ? 5 : 4;
+        posReason = 'Used as a verb here';
+      } else if (pos === 'noun') {
+        posScore -= 2;
+      }
+    }
+
+    if (isPluralSubjectBefore && isNextPrep) {
+      if (pos === 'verb') {
+        posScore += 4;
+        posReason = posReason ?? 'Used as a verb here';
+      }
+    }
+
+    if (isNextPrep && pos === 'verb') {
+      posScore += 2.5;
+      posReason = posReason ?? 'Used as a verb here';
+    }
+
+    if (DEGREE_ADVERBS.has(prev1)) {
+      if (endsWithLy && pos === 'adverb') {
+        posScore += 3;
+        posReason = posReason ?? 'Used as an adverb here';
+      } else if (pos === 'adjective') {
+        posScore += 4;
+        posReason = posReason ?? 'Used as an adjective here';
+      }
+    } else if (LINKING_VERBS.has(prev1) && pos === 'adjective') {
+      posScore += 3;
+      posReason = posReason ?? 'Used as an adjective here';
+    }
+
+    if (endsWithLy && pos === 'adverb') {
+      posScore += 3;
+      posReason = posReason ?? 'Used as an adverb here';
+    }
+
+    meaning.definitions.forEach((def, defIdx) => {
+      let score = posScore;
+      let reason = posReason;
+      const defLower = def.definition.toLowerCase();
+      const exLower = (def.example ?? '').toLowerCase();
+      const synLower = meaning.synonyms.join(' ').toLowerCase();
+
+      if (isNextPrep) {
+        if (nextPrepParenRe?.test(defLower)) {
+          score += 6;
+          reason = `Matches “${entry.word} ${next1}”`;
+        } else if (collocationRe?.test(defLower) || collocationRe?.test(exLower)) {
+          score += 5;
+          reason = `Matches “${entry.word} ${next1}”`;
+        } else if (pos === 'verb' && nextPrepWordRe?.test(defLower)) {
+          score += 3.5;
+          reason = `Matches “${entry.word} ${next1}”`;
+        }
+      }
+
+      if (sentenceTokens.length > 0) {
+        const hay = `${defLower} ${exLower} ${synLower}`;
+        let overlap = 0;
+        for (const tok of sentenceTokens) {
+          const stem = tok.slice(0, Math.min(tok.length, 5));
+          if (hay.includes(stem)) overlap += 1;
+        }
+        if (overlap > 0) {
+          score += overlap * 1.5;
+          if (!reason) reason = 'Matches words in sentence';
+        }
+      }
+
+      if (/\((?:archaic|obsolete|historical|dated|dialect)\)/i.test(def.definition)) {
+        score -= 2;
+      }
+
+      score -= defIdx * 0.05 + meaningIdx * 0.02;
+
+      candidates.push({
+        meaningIdx,
+        defIdx,
+        pos: meaning.partOfSpeech,
+        def,
+        synonyms: meaning.synonyms,
+        score,
+        reason,
+      });
+    });
+  });
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (!best || best.score <= 0) {
+    return { bestMatch: null, otherMeanings: entry.meanings, otherCount: totalDefs };
+  }
+
+  const remainingMeanings: Array<{ maxScore: number; meaning: DictionaryMeaning }> = [];
+  entry.meanings.forEach((meaning, mIdx) => {
+    const keptDefs = meaning.definitions.filter(
+      (_, dIdx) => !(mIdx === best.meaningIdx && dIdx === best.defIdx),
+    );
+    if (keptDefs.length === 0) return;
+    const maxScore = Math.max(
+      ...candidates
+        .filter((c) => c.meaningIdx === mIdx && !(c.meaningIdx === best.meaningIdx && c.defIdx === best.defIdx))
+        .map((c) => c.score),
+    );
+    remainingMeanings.push({
+      maxScore,
+      meaning: { ...meaning, definitions: keptDefs },
+    });
+  });
+  remainingMeanings.sort((a, b) => b.maxScore - a.maxScore);
+
+  const otherMeanings = remainingMeanings.map((item) => item.meaning);
+  const otherCount = otherMeanings.reduce((acc, m) => acc + m.definitions.length, 0);
+
+  return {
+    bestMatch: {
+      partOfSpeech: best.pos,
+      definition: best.def.definition,
+      example: best.def.example,
+      synonyms: best.synonyms,
+      score: best.score,
+      reason: best.reason,
+    },
+    otherMeanings,
+    otherCount,
+  };
 }
 
 function isAbortError(err: unknown): boolean {
@@ -443,6 +723,20 @@ export async function performWebLookup(
     } catch (err) {
       if (isAbortError(err)) throw err;
       wikiSummary = null;
+    }
+  }
+
+  // Filter out noisy Wikipedia disambiguation pages (e.g. "Revel may refer to:")
+  if (wikiSummary?.isDisambiguation) {
+    const disambTitle = wikiSummary.title.toLowerCase();
+    wikiSummary = null;
+    wikiHits = wikiHits.filter(
+      (hit) =>
+        hit.title.toLowerCase() !== disambTitle &&
+        !/may refer to/i.test(hit.snippet),
+    );
+    if (dictionary && dictTerm !== null) {
+      wikiHits = [];
     }
   }
 
