@@ -120,11 +120,27 @@ jobs:
           COMPILE_SDK=$(grep -oE 'compileSdkVersion\s*=\s*[0-9]+' android/variables.gradle | grep -oE '[0-9]+' | head -n 1)
           echo "Detected compileSdkVersion=${COMPILE_SDK}"
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-${COMPILE_SDK}" \
-            "build-tools;${COMPILE_SDK}.0.0"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          # Upgrade cmdline-tools so repository2-4 packages (e.g. platforms;android-37.0) are visible
+          yes | "$SDKMANAGER" "cmdline-tools;latest" >/dev/null 2>&1 || true
+          NEWEST_SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -maxdepth 3 -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+          if [ -n "$NEWEST_SDKMANAGER" ]; then
+            SDKMANAGER="$NEWEST_SDKMANAGER"
+          fi
+          echo "Using sdkmanager=${SDKMANAGER}"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          AVAIL=$("$SDKMANAGER" --list 2>&1 || true)
+          PLATFORM_PKG=$(printf '%s\n' "$AVAIL" | grep -oE "platforms[;/]android-${COMPILE_SDK}(\.[0-9]+)?([[:space:]]|$)" | awk '{print $1}' | tr '/' ';' | sort -V | tail -n 1 || true)
+          if [ -z "$PLATFORM_PKG" ]; then
+            PLATFORM_PKG="platforms;android-${COMPILE_SDK}.0"
+          fi
+          BUILD_TOOLS_PKG=$(printf '%s\n' "$AVAIL" | grep -oE "build-tools[;/]${COMPILE_SDK}\.[0-9]+\.[0-9]+([[:space:]]|$)" | awk '{print $1}' | tr '/' ';' | sort -V | tail -n 1 || true)
+          if [ -z "$BUILD_TOOLS_PKG" ]; then
+            BUILD_TOOLS_PKG="build-tools;${COMPILE_SDK}.0.0"
+          fi
+          echo "Installing platform=${PLATFORM_PKG} build-tools=${BUILD_TOOLS_PKG}"
+          yes | "$SDKMANAGER" "platform-tools" "$PLATFORM_PKG" "$BUILD_TOOLS_PKG"
       - name: Decode release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
