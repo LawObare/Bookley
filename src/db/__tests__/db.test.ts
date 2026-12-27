@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPdfTitle, HARDCOVER_PALETTE, hasPdfHeader, pickHardcoverColor } from '../importPdf';
+import {
+  cleanPdfTitle,
+  HARDCOVER_PALETTE,
+  hasPdfHeader,
+  pickHardcoverColor,
+  resolveUploadCategoryId,
+} from '../importPdf';
 import {
   buildBookNotesExport,
   detectBackupKind,
@@ -35,6 +41,22 @@ describe('pickHardcoverColor', () => {
     expect(a1).toBe(a2);
     expect(HARDCOVER_PALETTE).toContain(a1);
     expect(a1).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+});
+
+describe('resolveUploadCategoryId', () => {
+  const categories = [{ id: 'cat-design' }, { id: 'cat-fiction' }];
+
+  it('returns matching category ID when present', () => {
+    expect(resolveUploadCategoryId('cat-design', categories)).toBe('cat-design');
+    expect(resolveUploadCategoryId('cat-fiction', categories)).toBe('cat-fiction');
+  });
+
+  it('falls back to null (General) when unset or stale', () => {
+    expect(resolveUploadCategoryId(null, categories)).toBeNull();
+    expect(resolveUploadCategoryId(undefined, categories)).toBeNull();
+    expect(resolveUploadCategoryId('', categories)).toBeNull();
+    expect(resolveUploadCategoryId('cat-deleted', categories)).toBeNull();
   });
 });
 
