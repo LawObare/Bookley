@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { isShelfDecorId, MAX_DECOR_PER_SHELF } from '@/components/library/ShelfDecor';
+import {
+  clampDecorX,
+  DEFAULT_DECOR_X_SPREAD,
+  isShelfDecorId,
+  MAX_DECOR_PER_SHELF,
+} from '@/components/library/ShelfDecor';
 import type {
   ShelfDecorId,
   ShelfDecorPlacement,
@@ -22,8 +27,23 @@ const DEFAULT_STYLE: ShelfStylePreferences = {
   labelStyle: 'plaque',
   eveningGlow: true,
   defaultDecor: ['snake-plant'],
-  defaultDecorPlacements: [{ id: 'snake-plant', slot: 999 }],
+  defaultDecorPlacements: [{ id: 'snake-plant', slot: 999, x: 0.86 }],
 };
+
+function sanitizePlacement(
+  item: Partial<ShelfDecorPlacement>,
+): ShelfDecorPlacement | null {
+  if (!item || typeof item.id !== 'string' || !isShelfDecorId(item.id)) return null;
+  const slot = typeof item.slot === 'number' && Number.isFinite(item.slot) ? item.slot : 999;
+  const sanitized: ShelfDecorPlacement = { id: item.id, slot };
+  if (typeof item.x === 'number' && Number.isFinite(item.x)) {
+    sanitized.x = clampDecorX(item.x);
+  }
+  if (typeof item.tier === 'number' && Number.isInteger(item.tier) && item.tier >= 0) {
+    sanitized.tier = item.tier;
+  }
+  return sanitized;
+}
 
 function loadInitialStyle(): ShelfStylePreferences {
   if (typeof window === 'undefined') return DEFAULT_STYLE;
@@ -36,9 +56,14 @@ function loadInitialStyle(): ShelfStylePreferences {
       : DEFAULT_STYLE.defaultDecor;
     const defaultDecorPlacements = Array.isArray(parsed.defaultDecorPlacements)
       ? parsed.defaultDecorPlacements
-          .filter((p) => p && isShelfDecorId(p.id))
+          .map((p) => sanitizePlacement(p))
+          .filter((p): p is ShelfDecorPlacement => p !== null)
           .slice(0, MAX_DECOR_PER_SHELF)
-      : defaultDecor.map((id) => ({ id, slot: 999 }));
+      : defaultDecor.map((id, idx) => ({
+          id,
+          slot: 999,
+          x: DEFAULT_DECOR_X_SPREAD[idx % DEFAULT_DECOR_X_SPREAD.length],
+        }));
     return {
       wood: parsed.wood ?? DEFAULT_STYLE.wood,
       labelStyle: parsed.labelStyle ?? DEFAULT_STYLE.labelStyle,
