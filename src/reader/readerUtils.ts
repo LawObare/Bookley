@@ -84,6 +84,19 @@ export function formatPageRange(visiblePages: number[], pageCount: number): stri
   return `${visiblePages[0]}–${visiblePages[visiblePages.length - 1]} / ${pageCount}`;
 }
 
+export const MAX_BOOKMARK_LABEL_LENGTH = 80;
+
+/**
+ * Normalizes a user-provided bookmark name, collapsing excess whitespace, bounding length,
+ * and falling back to `"Page N"` when blank.
+ */
+export function normalizeBookmarkLabel(raw: string, pageNumber: number): string {
+  const safePage = Math.max(1, Math.round(Number.isFinite(pageNumber) ? pageNumber : 1));
+  const cleaned = raw.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return `Page ${safePage}`;
+  return cleaned.slice(0, MAX_BOOKMARK_LABEL_LENGTH).trimEnd() || `Page ${safePage}`;
+}
+
 /**
  * Returns true on phones in portrait OR landscape so rotating a phone keeps single-page layout
  * instead of collapsing into a tiny desktop two-page spread.
