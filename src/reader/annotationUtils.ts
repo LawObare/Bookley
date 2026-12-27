@@ -221,6 +221,38 @@ export function computeScaledNoteFontPx(size: NoteSize, pageWidth: number, font?
   return Math.max(5, Number((base * (pageWidth / REFERENCE_PAGE_WIDTH)).toFixed(2)));
 }
 
+export const MIN_NOTE_WIDTH = 0.06;
+export const MAX_NOTE_WIDTH = 0.94;
+
+/**
+ * Computes the next normalized `{ x, width }` box when dragging a note's left or right edge.
+ * Keeps the opposite edge pinned and clamps strictly within the page bounds.
+ */
+export function computeResizedNoteBox(
+  edge: 'left' | 'right',
+  origX: number,
+  origWidth: number,
+  deltaNormX: number,
+): { x: number; width: number } {
+  if (edge === 'right') {
+    const maxW = Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, 0.98 - origX));
+    const width = Math.max(MIN_NOTE_WIDTH, Math.min(maxW, origWidth + deltaNormX));
+    return {
+      x: Number(origX.toFixed(4)),
+      width: Number(width.toFixed(4)),
+    };
+  }
+
+  const rightEdge = Math.min(0.98, origX + origWidth);
+  const maxX = Math.max(0.01, rightEdge - MIN_NOTE_WIDTH);
+  const x = Math.max(0.01, Math.min(maxX, origX + deltaNormX));
+  const width = Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, rightEdge - x));
+  return {
+    x: Number(x.toFixed(4)),
+    width: Number(width.toFixed(4)),
+  };
+}
+
 /** Scales freehand pen stroke width proportionally to the rendered page width. */
 export function computeScaledInkWidth(baseStrokeWidth: number, pageWidth: number): number {
   if (pageWidth <= 0) return baseStrokeWidth;
