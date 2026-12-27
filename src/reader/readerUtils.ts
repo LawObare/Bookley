@@ -105,6 +105,33 @@ export function computeOptimalCanvasDpr(
   return zoom > 1.75 ? Math.min(dpr, 2) : Math.min(dpr, 2.5);
 }
 
+/**
+ * Computes synchronous CSS display dimensions for a PDF page before async `doc.getPage()` resolves,
+ * using `fallbackRatio` so frame-1 zoomed mounting never collapses to 0x0 and clamps scroll to (0, 0).
+ */
+export function computePageDisplaySize(
+  baseSize: { width: number; height: number } | null,
+  fallbackRatio: number | undefined,
+  targetW: number,
+  targetH: number,
+  zoom: number,
+  fillContainer: boolean,
+): { width: number; height: number } | null {
+  if (targetW < 10 || targetH < 10) return null;
+  const effectiveBase =
+    baseSize ??
+    (!fillContainer && fallbackRatio && Number.isFinite(fallbackRatio) && fallbackRatio > 0
+      ? { width: fallbackRatio * 1000, height: 1000 }
+      : null);
+  if (!effectiveBase || effectiveBase.width <= 0 || effectiveBase.height <= 0) return null;
+  const fitScale = Math.min(targetW / effectiveBase.width, targetH / effectiveBase.height);
+  const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
+  return {
+    width: Math.floor(effectiveBase.width * cssScale),
+    height: Math.floor(effectiveBase.height * cssScale),
+  };
+}
+
 export class LruCache<K, V> {
   private readonly map = new Map<K, V>();
   private readonly maxSize: number;
