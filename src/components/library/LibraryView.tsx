@@ -48,7 +48,6 @@ import { isShelfDecorId, MAX_DECOR_PER_SHELF } from './ShelfDecor';
 import { ShelfCustomizeModal } from './ShelfCustomizeModal';
 import { StandingBookshelf } from './StandingBookshelf';
 
-type FilterTab = 'all' | 'reading' | 'finished';
 type LibraryViewMode = 'shelf' | 'grid';
 type NoticeTone = 'info' | 'success' | 'error';
 
@@ -108,8 +107,6 @@ export function LibraryView({
   onDeleteBook,
 }: LibraryViewProps) {
   const { shelfStyle, updateShelfStyle } = useShelfCustomization();
-  const [filter, setFilter] = useState<FilterTab>('all');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
     const stored =
@@ -154,15 +151,8 @@ export function LibraryView({
 
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    if (!q) return books;
     return books.filter((book) => {
-      if (filter === 'reading' && book.shelf !== 'reading') return false;
-      if (filter === 'finished' && book.shelf !== 'finished') return false;
-      if (selectedCategoryFilter === 'general') {
-        if (book.categoryId && categories.some((c) => c.id === book.categoryId)) return false;
-      } else if (selectedCategoryFilter !== 'all') {
-        if (book.categoryId !== selectedCategoryFilter) return false;
-      }
-      if (!q) return true;
       const catName = book.categoryId
         ? (categories.find((c) => c.id === book.categoryId)?.name ?? '').toLowerCase()
         : 'general';
@@ -172,35 +162,27 @@ export function LibraryView({
         catName.includes(q)
       );
     });
-  }, [books, categories, filter, searchQuery, selectedCategoryFilter]);
+  }, [books, categories, searchQuery]);
 
   const visibleCategories = useMemo(() => {
     if (categories.length === 0) return [];
     const q = searchQuery.trim().toLowerCase();
+    if (!q) return categories;
     return categories.filter((cat) => {
-      if (selectedCategoryFilter === 'general') return false;
-      if (selectedCategoryFilter !== 'all' && cat.id !== selectedCategoryFilter) return false;
-      if (!q) return true;
       if (cat.name.toLowerCase().includes(q)) return true;
       return filteredBooks.some((b) => b.categoryId === cat.id);
     });
-  }, [categories, filteredBooks, searchQuery, selectedCategoryFilter]);
+  }, [categories, filteredBooks, searchQuery]);
 
   const showGeneralShelf = useMemo(() => {
     if (categories.length === 0) return false;
-    if (selectedCategoryFilter !== 'all' && selectedCategoryFilter !== 'general') return false;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     if ('general'.includes(q)) return true;
     return filteredBooks.some(
       (b) => !b.categoryId || !categories.some((c) => c.id === b.categoryId),
     );
-  }, [categories, filteredBooks, searchQuery, selectedCategoryFilter]);
-
-  const hasUncategorizedBooks = useMemo(
-    () => books.some((b) => !b.categoryId || !categories.some((c) => c.id === b.categoryId)),
-    [books, categories],
-  );
+  }, [categories, filteredBooks, searchQuery]);
 
   const handleIngest = async (files: FileList | File[], password?: string) => {
     const fileArray = Array.from(files);
@@ -217,9 +199,6 @@ export function LibraryView({
             showNotice('info', 'Already on your shelf — opened your copy.');
             onOpenBook(result.book);
           } else {
-            if (selectedCategoryFilter !== 'all' && selectedCategoryFilter !== 'general') {
-              await onMoveToCategory(result.book.id, selectedCategoryFilter);
-            }
             showNotice('success', `Added “${result.book.title}”.`);
           }
         } catch (error) {
@@ -355,9 +334,6 @@ export function LibraryView({
 
   const handleDeleteCategory = async (category: ShelfCategoryRecord) => {
     await onDeleteCategory(category.id);
-    if (selectedCategoryFilter === category.id) {
-      setSelectedCategoryFilter('all');
-    }
     showNotice('info', `Removed shelf “${category.name}” (books kept).`);
   };
 
@@ -434,8 +410,7 @@ export function LibraryView({
     showNotice('info', `Removed “${book.title}”.`);
   };
 
-  const headingLabel =
-    filter === 'all' ? 'All Books' : filter === 'reading' ? 'Currently Reading' : 'Finished Books';
+  const headingLabel = 'All Books';
 
   const activeDecor = (
     customizingTarget.category
@@ -520,45 +495,6 @@ export function LibraryView({
                 className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
               />
             </label>
-
-            <div role="tablist" aria-label="Filter books" className="flex items-center gap-4">
-              {(['all', 'reading', 'finished'] as const).map((tab) => {
-                const isActive = filter === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setFilter(tab)}
-                    className={`border-b-2 py-1.5 text-[14px] capitalize transition-colors ${
-                      isActive
-                        ? 'border-[var(--primary)] font-semibold text-[var(--ink)]'
-                        : 'border-transparent font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                );
-              })}
-            </div>
-
-            {categories.length > 0 && (
-              <select
-                value={selectedCategoryFilter}
-                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                aria-label="Filter by shelf"
-                className="rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--ink-secondary)] focus:border-[var(--primary)] focus:outline-none"
-              >
-                <option value="all">All Shelves</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-                {hasUncategorizedBooks && <option value="general">General</option>}
-              </select>
-            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -659,9 +595,9 @@ export function LibraryView({
         </div>
       </header>
 
-      {/* Mobile Compact Search + Filter Row */}
-      <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 pt-2.5 md:hidden">
-        <label className="mb-2 flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
+      {/* Mobile Compact Search Row */}
+      <div className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 md:hidden">
+        <label className="flex w-full items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
           <MagnifyingGlass size={16} aria-hidden="true" />
           <input
             type="search"
@@ -672,27 +608,6 @@ export function LibraryView({
             className="w-full bg-transparent text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
         </label>
-        <div role="tablist" aria-label="Filter books" className="flex items-center gap-5">
-          {(['all', 'reading', 'finished'] as const).map((tab) => {
-            const isActive = filter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setFilter(tab)}
-                className={`border-b-2 pb-2 text-[13.5px] capitalize transition-colors ${
-                  isActive
-                    ? 'border-[var(--primary)] font-semibold text-[var(--ink)]'
-                    : 'border-transparent font-medium text-[var(--ink-muted)]'
-                }`}
-              >
-                {tab}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Main Content */}
@@ -718,11 +633,7 @@ export function LibraryView({
               description="Try a different word or clear your search to see your full shelf."
               actionLabel="Clear Search"
               actionIcon={<X size={16} aria-hidden="true" />}
-              onAction={() => {
-                setSearchQuery('');
-                setFilter('all');
-                setSelectedCategoryFilter('all');
-              }}
+              onAction={() => setSearchQuery('')}
             />
           </div>
         ) : (
