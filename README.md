@@ -118,18 +118,27 @@ On phones, shelves wrap automatically into balanced multi-tier wooden bookcases 
 
 ## Installation and Upgrading
 
-Pre-built installables for every release are published on the [GitHub Releases](https://github.com/LawObare/Bookley/releases) page.
+Pre-built installables for every release are published on the [GitHub Releases](https://github.com/LawObare/Bookley/releases/latest) page.
+
+### Direct Downloads (v0.1.2)
+
+| Platform | Package | Notes |
+| --- | --- | --- |
+| **Linux (x86_64)** | [Bookley_0.1.2_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage) | Recommended — portable, auto-updates in-app |
+| **Debian / Ubuntu** | [Bookley_0.1.2_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb) | System package (install via `apt`) |
+| **Android (8.0+)** | [Bookley_0.1.2_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_android.apk) | Release-signed, upgrades in place |
+| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt) | SHA-256 verification hashes |
 
 ### Linux Desktop — AppImage (Recommended)
 
 The AppImage is portable, requires no root access, and includes Bookley's silent in-place auto-updater backed by signed `latest.json` manifests.
 
-1. Download **`Bookley_0.1.2_amd64.AppImage`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2).
-2. Make it executable and launch it:
-   ```bash
-   chmod +x Bookley_0.1.2_amd64.AppImage
-   ./Bookley_0.1.2_amd64.AppImage
-   ```
+**One-command download and launch:**
+```bash
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage && chmod +x Bookley_0.1.2_amd64.AppImage && ./Bookley_0.1.2_amd64.AppImage
+```
+
+**Or via browser:** Download [Bookley_0.1.2_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
 
 > **Note for Ubuntu 24.04+ / systems without FUSE 2:** If the AppImage complains about `libfuse.so.2`, install `libfuse2t64` (`sudo apt install libfuse2t64`) or run it directly with:
 > ```bash
@@ -140,11 +149,12 @@ Future updates are checked quietly on launch and via **Check for updates** in th
 
 ### Linux Desktop — Debian / Ubuntu (`.deb`)
 
-1. Download **`Bookley_0.1.2_amd64.deb`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2).
-2. Install it from your terminal using `apt` (this automatically resolves system library dependencies instead of opening the package in Archive Manager):
-   ```bash
-   sudo apt install ./Bookley_0.1.2_amd64.deb
-   ```
+**One-command download and install:**
+```bash
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb && sudo apt install ./Bookley_0.1.2_amd64.deb
+```
+
+**Or via browser:** Download [Bookley_0.1.2_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb), then run `sudo apt install ./Bookley_0.1.2_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
 
 To upgrade later, download the newer `.deb` and run the same command. Your library and annotations are preserved in your user data directory.
 
@@ -154,18 +164,18 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Android (`.apk`)
 
-1. Download **`Bookley_0.1.2_android.apk`** from the [v0.1.2 release](https://github.com/LawObare/Bookley/releases/tag/v0.1.2) directly on your Android device (Android 8.0 / API 26 or newer).
-2. Open the downloaded file. If prompted, allow your browser or file manager to install unknown apps, then confirm installation.
+1. Tap [Bookley_0.1.2_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
+2. Open the downloaded file from notifications or your Files app. If prompted, allow your browser or file manager to install unknown apps, then tap **Install**.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
 **Upgrading:** Release APKs are signed with the same persistent release keystore, so installing a newer version over an older release upgrades in place while keeping your imported PDFs, shelves, bookmarks, and annotations intact.
 
 ### Verifying Downloads
 
-Every release includes `SHA256SUMS.txt` covering the `.AppImage`, `.deb`, and `.apk` assets. Download `SHA256SUMS.txt` into the same directory as your installer and run:
+Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, and `.apk` assets. Run this in the same directory as your downloaded installer:
 
 ```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 ### Running Locally and Building from Source
