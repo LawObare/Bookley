@@ -1,18 +1,27 @@
 import type { ShelfDecorId, ShelfWoodFinish } from '@/db/schema';
+import abacusSvg from '@/assets/decor/abacus.svg';
+import alembicSvg from '@/assets/decor/alembic.svg';
 import amphoraSvg from '@/assets/decor/amphora.svg';
 import bambooSvg from '@/assets/decor/bamboo.svg';
 import bonsaiSvg from '@/assets/decor/bonsai.svg';
+import bouquetSvg from '@/assets/decor/bouquet.svg';
 import cactusSvg from '@/assets/decor/cactus.svg';
 import cameraSvg from '@/assets/decor/camera.svg';
 import candleSvg from '@/assets/decor/candle.svg';
+import chessSvg from '@/assets/decor/chess.svg';
 import clockSvg from '@/assets/decor/clock.svg';
 import compassSvg from '@/assets/decor/compass.svg';
+import coralSvg from '@/assets/decor/coral.svg';
+import crownSvg from '@/assets/decor/crown.svg';
 import crystalSvg from '@/assets/decor/crystal.svg';
 import deskLampSvg from '@/assets/decor/desk-lamp.svg';
+import diceSvg from '@/assets/decor/dice.svg';
+import duckSvg from '@/assets/decor/duck.svg';
 import fernSvg from '@/assets/decor/fern.svg';
 import framedArtSvg from '@/assets/decor/framed-art.svg';
 import glassesSvg from '@/assets/decor/glasses.svg';
 import globeSvg from '@/assets/decor/globe.svg';
+import headphonesSvg from '@/assets/decor/headphones.svg';
 import hourglassSvg from '@/assets/decor/hourglass.svg';
 import inkwellSvg from '@/assets/decor/inkwell.svg';
 import lampSvg from '@/assets/decor/lamp.svg';
@@ -21,16 +30,27 @@ import mantelClockSvg from '@/assets/decor/mantel-clock.svg';
 import microscopeSvg from '@/assets/decor/microscope.svg';
 import moaiSvg from '@/assets/decor/moai.svg';
 import mugSvg from '@/assets/decor/mug.svg';
+import mushroomSvg from '@/assets/decor/mushroom.svg';
 import nestingDollSvg from '@/assets/decor/nesting-doll.svg';
+import oilLampSvg from '@/assets/decor/oil-lamp.svg';
+import owlSvg from '@/assets/decor/owl.svg';
 import pothosSvg from '@/assets/decor/pothos.svg';
+import projectorSvg from '@/assets/decor/projector.svg';
 import radioSvg from '@/assets/decor/radio.svg';
+import robotSvg from '@/assets/decor/robot.svg';
+import rocketSvg from '@/assets/decor/rocket.svg';
 import sailboatSvg from '@/assets/decor/sailboat.svg';
+import scalesSvg from '@/assets/decor/scales.svg';
+import scrollSvg from '@/assets/decor/scroll.svg';
+import shellSvg from '@/assets/decor/shell.svg';
 import snakePlantSvg from '@/assets/decor/snake-plant.svg';
 import sproutPotSvg from '@/assets/decor/sprout-pot.svg';
+import sunflowerSvg from '@/assets/decor/sunflower.svg';
 import teapotSvg from '@/assets/decor/teapot.svg';
 import teddySvg from '@/assets/decor/teddy.svg';
 import telescopeSvg from '@/assets/decor/telescope.svg';
 import trophySvg from '@/assets/decor/trophy.svg';
+import violinSvg from '@/assets/decor/violin.svg';
 
 export const MAX_DECOR_PER_SHELF = 5;
 
@@ -125,7 +145,7 @@ export interface ShelfDecorMeta {
 }
 
 export const SHELF_DECOR_CATALOG: ShelfDecorMeta[] = [
-  // Plants (8)
+  // Plants (12)
   { id: 'snake-plant', label: 'Snake Plant', group: 'Plants' },
   { id: 'pothos', label: 'Leafy Houseplant', group: 'Plants' },
   { id: 'fern', label: 'Potted Fern', group: 'Plants' },
@@ -134,7 +154,11 @@ export const SHELF_DECOR_CATALOG: ShelfDecorMeta[] = [
   { id: 'sprout-pot', label: 'Mini Sprout', group: 'Plants' },
   { id: 'bamboo', label: 'Lucky Bamboo', group: 'Plants' },
   { id: 'amphora', label: 'Terracotta Vase', group: 'Plants' },
-  // Desk & Study (12)
+  { id: 'sunflower', label: 'Sunflower', group: 'Plants' },
+  { id: 'bouquet', label: 'Flower Bouquet', group: 'Plants' },
+  { id: 'mushroom', label: 'Woodland Mushroom', group: 'Plants' },
+  { id: 'coral', label: 'Sea Coral', group: 'Plants' },
+  // Desk & Study (16)
   { id: 'mug', label: 'Steaming Mug', group: 'Desk & Study' },
   { id: 'teapot', label: 'Ceramic Teapot', group: 'Desk & Study' },
   { id: 'lamp', label: 'Vintage Lamp', group: 'Desk & Study' },
@@ -147,7 +171,11 @@ export const SHELF_DECOR_CATALOG: ShelfDecorMeta[] = [
   { id: 'mantel-clock', label: 'Mantel Clock', group: 'Desk & Study' },
   { id: 'microscope', label: 'Microscope', group: 'Desk & Study' },
   { id: 'glasses', label: 'Reading Glasses', group: 'Desk & Study' },
-  // Curios & Collectibles (12)
+  { id: 'abacus', label: 'Wooden Abacus', group: 'Desk & Study' },
+  { id: 'scroll', label: 'Parchment Scroll', group: 'Desk & Study' },
+  { id: 'alembic', label: 'Glass Alembic', group: 'Desk & Study' },
+  { id: 'scales', label: 'Brass Scales', group: 'Desk & Study' },
+  // Curios & Collectibles (24)
   { id: 'radio', label: 'Vintage Radio', group: 'Curios & Collectibles' },
   { id: 'camera', label: 'Retro Camera', group: 'Curios & Collectibles' },
   { id: 'telescope', label: 'Mini Telescope', group: 'Curios & Collectibles' },
@@ -160,6 +188,18 @@ export const SHELF_DECOR_CATALOG: ShelfDecorMeta[] = [
   { id: 'nesting-doll', label: 'Nesting Doll', group: 'Curios & Collectibles' },
   { id: 'sailboat', label: 'Model Sailboat', group: 'Curios & Collectibles' },
   { id: 'compass', label: 'Brass Compass', group: 'Curios & Collectibles' },
+  { id: 'headphones', label: 'Cozy Headphones', group: 'Curios & Collectibles' },
+  { id: 'violin', label: 'Mini Violin', group: 'Curios & Collectibles' },
+  { id: 'chess', label: 'Chess Piece', group: 'Curios & Collectibles' },
+  { id: 'robot', label: 'Retro Robot', group: 'Curios & Collectibles' },
+  { id: 'rocket', label: 'Model Rocket', group: 'Curios & Collectibles' },
+  { id: 'owl', label: 'Library Owl', group: 'Curios & Collectibles' },
+  { id: 'duck', label: 'Rubber Duck', group: 'Curios & Collectibles' },
+  { id: 'crown', label: 'Mini Crown', group: 'Curios & Collectibles' },
+  { id: 'dice', label: 'Game Die', group: 'Curios & Collectibles' },
+  { id: 'projector', label: 'Vintage Projector', group: 'Curios & Collectibles' },
+  { id: 'shell', label: 'Sea Shell', group: 'Curios & Collectibles' },
+  { id: 'oil-lamp', label: 'Clay Oil Lamp', group: 'Curios & Collectibles' },
 ];
 
 const SHELF_DECOR_SPECS: Record<
@@ -169,37 +209,57 @@ const SHELF_DECOR_SPECS: Record<
   // Tall statement pieces (92–116px)
   lamp: { src: lampSvg, widthPx: 82, heightPx: 116 },
   moai: { src: moaiSvg, widthPx: 68, heightPx: 106 },
+  violin: { src: violinSvg, widthPx: 64, heightPx: 106 },
   bamboo: { src: bambooSvg, widthPx: 56, heightPx: 104 },
+  rocket: { src: rocketSvg, widthPx: 66, heightPx: 100 },
   amphora: { src: amphoraSvg, widthPx: 66, heightPx: 98 },
   microscope: { src: microscopeSvg, widthPx: 74, heightPx: 98 },
   telescope: { src: telescopeSvg, widthPx: 82, heightPx: 96 },
+  sunflower: { src: sunflowerSvg, widthPx: 66, heightPx: 96 },
   'snake-plant': { src: snakePlantSvg, widthPx: 74, heightPx: 94 },
   'desk-lamp': { src: deskLampSvg, widthPx: 76, heightPx: 94 },
   trophy: { src: trophySvg, widthPx: 72, heightPx: 94 },
   globe: { src: globeSvg, widthPx: 76, heightPx: 92 },
   // Medium / wide shelf pieces (66–90px)
   bonsai: { src: bonsaiSvg, widthPx: 96, heightPx: 90 },
+  alembic: { src: alembicSvg, widthPx: 74, heightPx: 90 },
   pothos: { src: pothosSvg, widthPx: 72, heightPx: 86 },
+  bouquet: { src: bouquetSvg, widthPx: 74, heightPx: 84 },
   fern: { src: fernSvg, widthPx: 84, heightPx: 82 },
   radio: { src: radioSvg, widthPx: 92, heightPx: 80 },
   'framed-art': { src: framedArtSvg, widthPx: 78, heightPx: 78 },
   teddy: { src: teddySvg, widthPx: 68, heightPx: 78 },
   sailboat: { src: sailboatSvg, widthPx: 78, heightPx: 76 },
+  scales: { src: scalesSvg, widthPx: 80, heightPx: 76 },
   lantern: { src: lanternSvg, widthPx: 54, heightPx: 74 },
+  robot: { src: robotSvg, widthPx: 64, heightPx: 74 },
+  owl: { src: owlSvg, widthPx: 60, heightPx: 72 },
+  headphones: { src: headphonesSvg, widthPx: 68, heightPx: 70 },
+  projector: { src: projectorSvg, widthPx: 78, heightPx: 70 },
+  abacus: { src: abacusSvg, widthPx: 74, heightPx: 68 },
   'mantel-clock': { src: mantelClockSvg, widthPx: 86, heightPx: 66 },
   hourglass: { src: hourglassSvg, widthPx: 46, heightPx: 66 },
-  // Petite & tiny trinkets (28–58px)
+  coral: { src: coralSvg, widthPx: 64, heightPx: 66 },
+  // Petite & tiny trinkets (28–62px)
+  scroll: { src: scrollSvg, widthPx: 58, heightPx: 62 },
   'nesting-doll': { src: nestingDollSvg, widthPx: 44, heightPx: 58 },
   crystal: { src: crystalSvg, widthPx: 50, heightPx: 58 },
   teapot: { src: teapotSvg, widthPx: 64, heightPx: 56 },
+  chess: { src: chessSvg, widthPx: 40, heightPx: 56 },
   inkwell: { src: inkwellSvg, widthPx: 46, heightPx: 52 },
   candle: { src: candleSvg, widthPx: 36, heightPx: 50 },
+  mushroom: { src: mushroomSvg, widthPx: 44, heightPx: 50 },
+  duck: { src: duckSvg, widthPx: 50, heightPx: 50 },
   cactus: { src: cactusSvg, widthPx: 36, heightPx: 48 },
   clock: { src: clockSvg, widthPx: 42, heightPx: 48 },
   mug: { src: mugSvg, widthPx: 44, heightPx: 48 },
   'sprout-pot': { src: sproutPotSvg, widthPx: 38, heightPx: 46 },
   camera: { src: cameraSvg, widthPx: 52, heightPx: 44 },
+  'oil-lamp': { src: oilLampSvg, widthPx: 52, heightPx: 42 },
+  shell: { src: shellSvg, widthPx: 42, heightPx: 40 },
   compass: { src: compassSvg, widthPx: 36, heightPx: 38 },
+  crown: { src: crownSvg, widthPx: 48, heightPx: 38 },
+  dice: { src: diceSvg, widthPx: 34, heightPx: 34 },
   glasses: { src: glassesSvg, widthPx: 50, heightPx: 28 },
 };
 
