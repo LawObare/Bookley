@@ -79,6 +79,8 @@ export interface NotePayload {
   kind: 'note';
   x: number;
   y: number;
+  /** Optional normalized box width (0..1 of page width) for publisher-style wrapping. */
+  width?: number;
   size: NoteSize;
   font?: NoteFontId;
   tiltDeg: number;
