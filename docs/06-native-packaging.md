@@ -81,10 +81,27 @@ npm run cap:sync
 cd android && ./gradlew assembleDebug --no-daemon
 ```
 
-Output:
-- `android/app/build/outputs/apk/debug/app-debug.apk` (debug-signed for local testing / sideloading; install with `adb install -r app-debug.apk` or copy to the phone and tap to install).
+- Output: `android/app/build/outputs/apk/debug/app-debug.apk` (debug-signed for local testing / sideloading; install with `adb install -r app-debug.apk` or copy to the phone and tap to install).
 
-For Play Store or public distribution, create a release keystore and build a signed release bundle/APK (`./gradlew assembleRelease` or `./gradlew bundleRelease`) inside Android Studio (`npm run cap:open`).
+### Signed Release APK (Seamless In-Place Upgrades)
+Use [scripts/prepare-android.mjs](../scripts/prepare-android.mjs) to apply Bookley's adaptive icons, PDF intent filter, `versionCode`/`versionName`, and env-var-driven `signingConfigs.release` block idempotently:
+
+```bash
+node scripts/prepare-android.mjs
+(set -a && source "$HOME/.config/bookley/keystore.env" && set +a && cd android && ./gradlew assembleRelease --no-daemon)
+```
+
+Output: `android/app/build/outputs/apk/release/app-release.apk` (R8-minified and signed with the persistent release key at `~/.config/bookley/bookley-release.keystore`). Never commit `.keystore` or `keystore.env` files — keep an offline backup so future versions can upgrade in place without uninstalling.
+
+### Versioned GitHub Releases
+Publishing a tagged release (`v0.2.0`, `v0.2.1`, etc.) triggers [.github/workflows/release.yml](../.github/workflows/release.yml), which builds Linux `.AppImage`/`.deb` and signed Android `.apk` (using the `ANDROID_KEYSTORE_*` GitHub Actions secrets), computes `SHA256SUMS.txt`, and publishes them on GitHub Releases:
+
+1. Bump `version` in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
+2. Add release notes under the new version in `CHANGELOG.md` and commit.
+3. Tag and push:
+   ```bash
+   git tag v0.2.0 && git push origin main v0.2.0
+   ```
 
 ### Android Storage & Plugins
 - PDFs are written in `1.5 MiB` chunks to `Directory.Data/books/<bookId>.pdf` via `CapacitorFsStorageDriver` (`@capacitor/filesystem`) and streamed via `Capacitor.convertFileSrc(uri)` to avoid large Base64 bridge allocations.
