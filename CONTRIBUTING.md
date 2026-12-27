@@ -20,7 +20,7 @@ Thank you for helping improve Bookley. By submitting a pull request or patch, yo
 
 ## Protected `main` Branch Rules
 
-The `main` branch is protected by an active GitHub repository ruleset (**Protect main branch**). These rules apply to every contributor and maintainer with no bypass actors:
+The `main` branch is protected by an active GitHub repository ruleset (**Protect main branch**). External contributions must satisfy every rule below (repository admins retain bypass permissions for maintainer-authored pull requests):
 
 | Rule | What It Means for You |
 | --- | --- |
