@@ -164,16 +164,21 @@ export function cleanPdfTitle(metadataTitle: string | undefined | null, filename
     .join(' ');
 }
 
-function hasPdfHeader(bytes: Uint8Array): boolean {
-  if (bytes.length < 5) return false;
-  // "%PDF-"
-  return (
-    bytes[0] === 0x25 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x44 &&
-    bytes[3] === 0x46 &&
-    bytes[4] === 0x2d
-  );
+/** Per ISO 32000-1, `%PDF-` may appear anywhere within the first 1,024 bytes. */
+export function hasPdfHeader(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length, 1024) - 5;
+  for (let i = 0; i <= limit; i += 1) {
+    if (
+      bytes[i] === 0x25 &&
+      bytes[i + 1] === 0x50 &&
+      bytes[i + 2] === 0x44 &&
+      bytes[i + 3] === 0x46 &&
+      bytes[i + 4] === 0x2d
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function computeSha256(bytes: ArrayBuffer): Promise<string> {
