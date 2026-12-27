@@ -8,7 +8,9 @@ import {
   parseWikipediaSummaryResponse,
   parseWiktionaryResponse,
   performWebLookup,
+  rankDictionaryForContext,
   stripHtmlTags,
+  type DictionaryEntry,
 } from '../webLookup';
 
 describe('webLookup', () => {
@@ -193,5 +195,121 @@ describe('webLookup', () => {
     });
     const offline = await performWebLookup('uncached offline phrase');
     expect(offline.status).toBe('offline');
+  });
+
+  it('ranks the context-matching definition first and demotes archaic senses', () => {
+    const revelEntry: DictionaryEntry = {
+      word: 'revel',
+      source: 'dictionary',
+      meanings: [
+        {
+          partOfSpeech: 'noun',
+          definitions: [
+            { definition: 'An instance of merrymaking; a celebration.' },
+            { definition: 'A kind of dance.' },
+            { definition: 'A wake for the dead.' },
+          ],
+          synonyms: [],
+        },
+        {
+          partOfSpeech: 'verb',
+          definitions: [
+            { definition: 'To make merry; to have a happy, lively time.' },
+            { definition: 'To take delight (in something).' },
+          ],
+          synonyms: ['carouse', 'celebrate'],
+        },
+      ],
+    };
+
+    const verbContext = rankDictionaryForContext(revelEntry, {
+      sentence: 'Web page publishers revel in logging as many visits to their sites as possible.',
+      before: 'Web page publishers',
+      after: 'in logging as many visits to their sites as possible.',
+    });
+    expect(verbContext.bestMatch?.partOfSpeech).toBe('verb');
+    expect(verbContext.bestMatch?.definition).toBe('To take delight (in something).');
+    expect(verbContext.bestMatch?.reason).toContain('revel in');
+    expect(verbContext.otherCount).toBe(4);
+
+    const nounContext = rankDictionaryForContext(revelEntry, {
+      sentence: 'They held a lively revel.',
+      before: 'They held a lively',
+      after: '',
+    });
+    expect(nounContext.bestMatch?.partOfSpeech).toBe('noun');
+
+    const archaicEntry: DictionaryEntry = {
+      word: 'nice',
+      source: 'dictionary',
+      meanings: [
+        {
+          partOfSpeech: 'adjective',
+          definitions: [
+            { definition: '(archaic) Foolish or silly.' },
+            { definition: 'Pleasant or agreeable.' },
+          ],
+          synonyms: [],
+        },
+      ],
+    };
+    const rankedNice = rankDictionaryForContext(archaicEntry, {
+      sentence: 'That is a very nice idea.',
+      before: 'That is a very',
+      after: 'idea.',
+    });
+    expect(rankedNice.bestMatch?.definition).toBe('Pleasant or agreeable.');
+  });
+
+  it('filters out Wikipedia disambiguation pages when a dictionary entry exists', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('dictionaryapi.dev')) {
+        return new Response(
+          JSON.stringify([
+            {
+              word: 'revel',
+              meanings: [
+                {
+                  partOfSpeech: 'verb',
+                  definitions: [{ definition: 'To take delight (in something).' }],
+                  synonyms: [],
+                },
+              ],
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes('w/api.php')) {
+        return new Response(
+          JSON.stringify({
+            query: {
+              search: [{ title: 'Revel', pageid: 10, snippet: 'Revel may refer to:' }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('page/summary/Revel')) {
+        return new Response(
+          JSON.stringify({
+            type: 'disambiguation',
+            title: 'Revel',
+            description: 'Topics referred to by the same term',
+            extract: 'Revel may refer to:',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await performWebLookup('revel');
+    expect(res.status).toBe('ok');
+    expect(res.dictionary?.word).toBe('revel');
+    expect(res.wikiSummary).toBeNull();
+    expect(res.wikiHits).toEqual([]);
   });
 });
