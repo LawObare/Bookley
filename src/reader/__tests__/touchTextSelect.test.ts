@@ -1,33 +1,96 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildFreeformSweepRect,
+  collectVisualWordRange,
   extractWordTokenOffsets,
-  findClosestIndexedSpan,
-  pickNearestWordBox,
-  type IndexedSpanRect,
+  findClosestVisualWord,
+  groupSpansIntoVisualLines,
+  mergeSplitLineWords,
+  type RawSpanBox,
+  type VisualWordBox,
 } from '../touchTextSelect';
 
 describe('touchTextSelect', () => {
-  const spans: IndexedSpanRect[] = [
-    { index: 0, left: 20, top: 100, right: 180, bottom: 118, text: 'First line text' },
-    { index: 1, left: 200, top: 100, right: 320, bottom: 118, text: 'continues here' },
-    { index: 2, left: 20, top: 132, right: 240, bottom: 150, text: 'Second line below' },
-  ];
+  it('groups out-of-order spans into visual lines and separates multi-column layouts', () => {
+    const raw: RawSpanBox[] = [
+      { index: 0, left: 260, top: 100, right: 360, bottom: 116, text: 'Right col' },
+      { index: 1, left: 20, top: 130, right: 160, bottom: 146, text: 'Line two' },
+      { index: 2, left: 110, top: 101, right: 180, bottom: 117, text: 'continues' },
+      { index: 3, left: 20, top: 100, right: 100, bottom: 116, text: 'Left col' },
+    ];
 
-  it('finds direct span hits including 3px cushion', () => {
-    expect(findClosestIndexedSpan(spans, 50, 110)?.index).toBe(0);
-    expect(findClosestIndexedSpan(spans, 198, 109)?.index).toBe(1);
-    expect(findClosestIndexedSpan(spans, 120, 152)?.index).toBe(2);
-    expect(findClosestIndexedSpan([], 50, 50)).toBeNull();
+    const lines = groupSpansIntoVisualLines(raw, 48);
+    expect(lines).toHaveLength(3);
+    expect(lines[0].map((s) => s.text)).toEqual(['Left col', 'continues']);
+    expect(lines[1].map((s) => s.text)).toEqual(['Right col']);
+    expect(lines[2].map((s) => s.text)).toEqual(['Line two']);
   });
 
-  it('prefers horizontal proximity on the same line over closer vertical span', () => {
-    // At x=190, y=121: distance to line 1 is dx=10, dy=3 (score ~20.5)
-    // vs line 2 is dx=0, dy=11 (score ~38.5)
-    expect(findClosestIndexedSpan(spans, 190, 121)?.index).toBe(0);
-    // Respects maxDistX and maxDistY bounds
-    expect(findClosestIndexedSpan(spans, 500, 110)).toBeNull();
-    expect(findClosestIndexedSpan(spans, 50, 300)).toBeNull();
+  it('merges kerning-split PDF word spans while preserving spaced words', () => {
+    const merged = mergeSplitLineWords(
+      [
+        { left: 10, top: 100, right: 40, bottom: 116, text: 'Java' },
+        { left: 41.5, top: 100, right: 80, bottom: 116, text: 'Script' },
+        { left: 88, top: 100, right: 120, bottom: 116, text: 'guide' },
+      ],
+      2,
+    );
+
+    expect(merged).toEqual([
+      { lineIndex: 2, wordIndex: 0, left: 10, top: 100, right: 80, bottom: 116, text: 'JavaScript' },
+      { lineIndex: 2, wordIndex: 1, left: 88, top: 100, right: 120, bottom: 116, text: 'guide' },
+    ]);
+  });
+
+  it('finds closest visual word with tight margin rejection and same-line bias', () => {
+    const lines: VisualWordBox[][] = [
+      [
+        { lineIndex: 0, wordIndex: 0, left: 20, top: 100, right: 70, bottom: 116, text: 'Hello' },
+        { lineIndex: 0, wordIndex: 1, left: 80, top: 100, right: 130, bottom: 116, text: 'world' },
+      ],
+      [
+        { lineIndex: 1, wordIndex: 0, left: 20, top: 128, right: 70, bottom: 144, text: 'Next' },
+        { lineIndex: 1, wordIndex: 1, left: 80, top: 128, right: 130, bottom: 144, text: 'line' },
+      ],
+    ];
+
+    // Direct hit inside 3px cushion
+    expect(findClosestVisualWord(lines, 50, 108)?.text).toBe('Hello');
+    expect(findClosestVisualWord(lines, 132, 117)?.text).toBe('world');
+
+    // Same-line horizontal bias (between 'Hello' and 'world', slightly below baseline)
+    expect(findClosestVisualWord(lines, 75, 119)?.text).toBe('Hello');
+
+    // Rejects blank margin / distant taps
+    expect(findClosestVisualWord(lines, 200, 108)).toBeNull();
+    expect(findClosestVisualWord(lines, 50, 180)).toBeNull();
+    expect(findClosestVisualWord(lines, 145, 108, 8, 6)).toBeNull();
+    expect(findClosestVisualWord(lines, 50, 92, 8, 6)).toBeNull();
+  });
+
+  it('collects visual word range forward, backward, and across lines', () => {
+    const lines: VisualWordBox[][] = [
+      [
+        { lineIndex: 0, wordIndex: 0, left: 10, top: 10, right: 40, bottom: 24, text: 'One' },
+        { lineIndex: 0, wordIndex: 1, left: 48, top: 10, right: 78, bottom: 24, text: 'two' },
+      ],
+      [
+        { lineIndex: 1, wordIndex: 0, left: 10, top: 30, right: 40, bottom: 44, text: 'three' },
+        { lineIndex: 1, wordIndex: 1, left: 48, top: 30, right: 78, bottom: 44, text: 'four' },
+      ],
+    ];
+
+    expect(collectVisualWordRange(lines, lines[0][1], lines[1][0]).map((w) => w.text)).toEqual([
+      'two',
+      'three',
+    ]);
+    // Backward drag returns identical visual reading order
+    expect(collectVisualWordRange(lines, lines[1][1], lines[0][0]).map((w) => w.text)).toEqual([
+      'One',
+      'two',
+      'three',
+      'four',
+    ]);
   });
 
   it('extracts non-whitespace word token offsets', () => {
@@ -37,18 +100,6 @@ describe('touchTextSelect', () => {
       { start: 18, end: 25 },
     ]);
     expect(extractWordTokenOffsets('   ')).toEqual([]);
-  });
-
-  it('picks containing word box or nearest center', () => {
-    const boxes = [
-      { start: 0, end: 5, left: 10, right: 50 },
-      { start: 6, end: 11, left: 60, right: 110 },
-    ];
-    expect(pickNearestWordBox(boxes, 25)?.start).toBe(0);
-    expect(pickNearestWordBox(boxes, 111)?.start).toBe(6); // within 2px pad
-    expect(pickNearestWordBox(boxes, 53)?.start).toBe(0); // center 30 vs 85
-    expect(pickNearestWordBox(boxes, 140)?.start).toBe(6);
-    expect(pickNearestWordBox([], 25)).toBeNull();
   });
 
   it('builds freeform sweep rects for scanned PDFs with 10px minimum drag', () => {
