@@ -3,7 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { AnnotationRecord, DarkPaperMode } from '@/db/schema';
 import type { MarkupSubtool, ReaderTool } from './annotationUtils';
 import { PageAnnotationLayer } from './PageAnnotationLayer';
-import { getDarkPaperFilter } from './readerUtils';
+import { computeOptimalCanvasDpr, getDarkPaperFilter } from './readerUtils';
 
 /**
  * Renders a PDF page onto an offscreen canvas at crisp resolution for WebGL curl textures.
@@ -59,6 +59,7 @@ interface PdfPageCanvasProps {
   isDark: boolean;
   darkPaperMode: DarkPaperMode;
   side?: 'left' | 'right' | 'single';
+  isCompact?: boolean;
   isBookmarked?: boolean;
   annotations?: AnnotationRecord[];
   activeTool?: ReaderTool;
@@ -83,6 +84,7 @@ export function PdfPageCanvas({
   isDark,
   darkPaperMode,
   side = 'single',
+  isCompact = false,
   isBookmarked = false,
   annotations = [],
   activeTool = 'read',
@@ -146,7 +148,11 @@ export function PdfPageCanvas({
         const fitScale = Math.min(targetW / baseViewport.width, targetH / baseViewport.height);
         const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
         const cssViewport = page.getViewport({ scale: cssScale });
-        const outputScale = Math.min(window.devicePixelRatio || 1, 2.5);
+        const outputScale = computeOptimalCanvasDpr(
+          window.devicePixelRatio || 1,
+          fillContainer ? 1 : zoom,
+          isCompact,
+        );
         const hiDpiViewport = page.getViewport({ scale: cssScale * outputScale });
 
         setDimensions({
@@ -229,7 +235,7 @@ export function PdfPageCanvas({
         // Ignore cancellation race
       }
     };
-  }, [doc, pageNumber, targetW, targetH, fillContainer, zoom]);
+  }, [doc, pageNumber, targetW, targetH, fillContainer, zoom, isCompact]);
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
 
