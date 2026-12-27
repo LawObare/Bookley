@@ -61,6 +61,7 @@ interface PdfPageCanvasProps {
   side?: 'left' | 'right' | 'single';
   isCompact?: boolean;
   isBookmarked?: boolean;
+  disableTextSelection?: boolean;
   annotations?: AnnotationRecord[];
   activeTool?: ReaderTool;
   markupSubtool?: MarkupSubtool;
@@ -86,6 +87,7 @@ export function PdfPageCanvas({
   side = 'single',
   isCompact = false,
   isBookmarked = false,
+  disableTextSelection = false,
   annotations = [],
   activeTool = 'read',
   markupSubtool = 'strike',
@@ -103,8 +105,10 @@ export function PdfPageCanvas({
   const [containerSize, setContainerSize] = useState<{ width: number; height: number } | null>(
     null,
   );
+  const [baseSize, setBaseSize] = useState<{ width: number; height: number } | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isRendering, setIsRendering] = useState(true);
+  const renderedPageRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!fillContainer) return;
@@ -139,12 +143,23 @@ export function PdfPageCanvas({
     const selectionAbort = new AbortController();
 
     const renderPage = async () => {
-      setIsRendering(true);
+      if (renderedPageRef.current !== pageNumber) {
+        setIsRendering(true);
+      }
+      let scratchCanvas: HTMLCanvasElement | null = null;
       try {
         const page = await doc.getPage(pageNumber);
         if (cancelled) return;
 
         const baseViewport = page.getViewport({ scale: 1 });
+        setBaseSize((prev) =>
+          prev &&
+          Math.abs(prev.width - baseViewport.width) <= 0.5 &&
+          Math.abs(prev.height - baseViewport.height) <= 0.5
+            ? prev
+            : { width: baseViewport.width, height: baseViewport.height },
+        );
+
         const fitScale = Math.min(targetW / baseViewport.width, targetH / baseViewport.height);
         const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
         const cssViewport = page.getViewport({ scale: cssScale });
@@ -162,21 +177,32 @@ export function PdfPageCanvas({
 
         const canvas = canvasRef.current;
         if (!canvas) return;
-        canvas.width = Math.floor(hiDpiViewport.width);
-        canvas.height = Math.floor(hiDpiViewport.height);
-        canvas.style.width = `${Math.floor(cssViewport.width)}px`;
-        canvas.style.height = `${Math.floor(cssViewport.height)}px`;
 
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+        // Render offscreen first, then blit atomically so zoom/page re-renders never flash white
+        scratchCanvas = document.createElement('canvas');
+        scratchCanvas.width = Math.max(1, Math.floor(hiDpiViewport.width));
+        scratchCanvas.height = Math.max(1, Math.floor(hiDpiViewport.height));
+        const scratchCtx = scratchCanvas.getContext('2d');
+        if (!scratchCtx) return;
+
+        scratchCtx.fillStyle = '#FFFFFF';
+        scratchCtx.fillRect(0, 0, scratchCanvas.width, scratchCanvas.height);
 
         renderTask = page.render({
-          canvas,
-          canvasContext: ctx,
+          canvas: scratchCanvas,
+          canvasContext: scratchCtx,
           viewport: hiDpiViewport,
         });
         await renderTask.promise;
         if (cancelled) return;
+
+        canvas.width = scratchCanvas.width;
+        canvas.height = scratchCanvas.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(scratchCanvas, 0, 0);
+        }
+        renderedPageRef.current = pageNumber;
 
         // Mount selectable text layer over the crisp canvas
         const container = textLayerRef.current;
@@ -215,6 +241,12 @@ export function PdfPageCanvas({
         if (name !== 'RenderingCancelledException' && !cancelled) {
           setIsRendering(false);
         }
+      } finally {
+        if (scratchCanvas) {
+          scratchCanvas.width = 0;
+          scratchCanvas.height = 0;
+          scratchCanvas = null;
+        }
       }
     };
 
@@ -238,6 +270,17 @@ export function PdfPageCanvas({
   }, [doc, pageNumber, targetW, targetH, fillContainer, zoom, isCompact]);
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
+
+  // Compute CSS dimensions synchronously on zoom/resize commit for atomic focal scroll anchoring
+  let displayDimensions = dimensions;
+  if (baseSize && targetW >= 10 && targetH >= 10) {
+    const fitScale = Math.min(targetW / baseSize.width, targetH / baseSize.height);
+    const cssScale = Math.max(0.25, fitScale * (fillContainer ? 1 : zoom));
+    displayDimensions = {
+      width: Math.floor(baseSize.width * cssScale),
+      height: Math.floor(baseSize.height * cssScale),
+    };
+  }
 
   const gutterStyle: CSSProperties =
     side === 'left'
@@ -271,8 +314,8 @@ export function PdfPageCanvas({
         fillContainer
           ? undefined
           : {
-              width: dimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
-              height: dimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
+              width: displayDimensions?.width ?? Math.max(160, Math.floor(maxWidth * 0.72)),
+              height: displayDimensions?.height ?? Math.max(220, Math.floor(maxHeight * 0.92)),
             }
       }
       data-page-number={pageNumber}
@@ -281,8 +324,8 @@ export function PdfPageCanvas({
         className="relative"
         data-page-canvas={pageNumber}
         style={
-          dimensions
-            ? { width: dimensions.width, height: dimensions.height, isolation: 'isolate' }
+          displayDimensions
+            ? { width: displayDimensions.width, height: displayDimensions.height, isolation: 'isolate' }
             : { isolation: 'isolate' }
         }
       >
@@ -290,7 +333,12 @@ export function PdfPageCanvas({
         <canvas
           ref={canvasRef}
           className={`block transition-opacity duration-150 ${isRendering ? 'opacity-65' : ''}`}
-          style={filter ? { filter } : undefined}
+          style={{
+            ...(displayDimensions
+              ? { width: displayDimensions.width, height: displayDimensions.height }
+              : undefined),
+            ...(filter ? { filter } : undefined),
+          }}
         />
 
         {/* Selectable transparent PDF text layer */}
@@ -313,25 +361,29 @@ export function PdfPageCanvas({
             }
           }}
           style={
-            activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser'
-              ? { pointerEvents: 'none' }
-              : undefined
+            disableTextSelection
+              ? { pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none' }
+              : activeTool === 'pen' || activeTool === 'note' || activeTool === 'eraser'
+                ? { pointerEvents: 'none' }
+                : undefined
           }
         />
 
         {/* Real-book hand-drawn annotations & Caveat Brush interlinear notes */}
-        {dimensions && onAddAnnotation && onUpdateAnnotation && onDeleteAnnotation && (
+        {displayDimensions && onAddAnnotation && onUpdateAnnotation && onDeleteAnnotation && (
           <PageAnnotationLayer
+            key={pageNumber}
             bookId={bookId}
             pageNumber={pageNumber}
-            width={dimensions.width}
-            height={dimensions.height}
+            width={displayDimensions.width}
+            height={displayDimensions.height}
             annotations={annotations}
             activeTool={activeTool}
             markupSubtool={markupSubtool}
             activeInkColor={activeInkColor}
             activeHighlightColor={activeHighlightColor}
             eraserRadius={eraserRadius}
+            isCompact={isCompact}
             isInvertedDarkPaper={isDark && darkPaperMode === 'smart'}
             onAddAnnotation={onAddAnnotation}
             onUpdateAnnotation={onUpdateAnnotation}
