@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   computeOptimalCanvasDpr,
+  computePageDisplaySize,
   formatPageRange,
   getDarkPaperFilter,
   getNextPage,
@@ -83,5 +84,24 @@ describe('readerUtils', () => {
     expect(computeOptimalCanvasDpr(1, 1, true)).toBe(1);
     expect(computeOptimalCanvasDpr(3, 1, false)).toBe(2.5);
     expect(computeOptimalCanvasDpr(3, 2, false)).toBe(2);
+  });
+
+  it('computes synchronous frame-1 page display sizes from fallbackRatio and exact baseSize', () => {
+    // Uses fallbackRatio before async PDF page metadata loads and scales cleanly with zoom
+    const fit1 = computePageDisplaySize(null, 0.75, 360, 640, 1, false);
+    const fitZoom = computePageDisplaySize(null, 0.75, 360, 640, 1.75, false);
+    expect(fit1).toEqual({ width: 360, height: 480 });
+    expect(fitZoom).toEqual({ width: 630, height: 840 });
+
+    // Exact baseSize takes precedence over fallbackRatio once resolved
+    expect(computePageDisplaySize({ width: 600, height: 900 }, 0.75, 360, 640, 1, false)).toEqual({
+      width: 360,
+      height: 540,
+    });
+
+    // Returns null when fillContainer lacks baseSize or viewport is too small
+    expect(computePageDisplaySize(null, 0.75, 360, 640, 1, true)).toBeNull();
+    expect(computePageDisplaySize(null, 0.75, 8, 640, 1.5, false)).toBeNull();
+    expect(computePageDisplaySize(null, undefined, 360, 640, 1.5, false)).toBeNull();
   });
 });
