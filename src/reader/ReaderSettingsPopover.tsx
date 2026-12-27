@@ -1,4 +1,4 @@
-import { Export } from '@phosphor-icons/react';
+import { Export, MagnifyingGlassMinus, MagnifyingGlassPlus } from '@phosphor-icons/react';
 import type { DarkPaperMode, PageLayoutMode, PageTurnMode } from '@/db/schema';
 import type { ThemeMode } from '@/hooks/useTheme';
 
@@ -9,6 +9,10 @@ interface ReaderSettingsPopoverProps {
   pageTurnMode: PageTurnMode;
   pageTurnSound: boolean;
   isMobile: boolean;
+  zoom?: number;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onResetZoom?: () => void;
   onChangeTheme: (theme: ThemeMode) => void;
   onChangeDarkPaperMode: (mode: DarkPaperMode) => void;
   onChangePageLayout: (layout: PageLayoutMode) => void;
@@ -24,6 +28,10 @@ export function ReaderSettingsPopover({
   pageTurnMode,
   pageTurnSound,
   isMobile,
+  zoom,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
   onChangeTheme,
   onChangeDarkPaperMode,
   onChangePageLayout,
@@ -42,7 +50,7 @@ export function ReaderSettingsPopover({
     <div
       role="dialog"
       aria-label="Reading settings"
-      className="absolute top-[52px] right-3 z-40 flex w-[276px] flex-col gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-4 shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
+      className="absolute top-[calc(52px+env(safe-area-inset-top,0px))] right-3 z-40 flex max-h-[calc(100dvh-72px)] w-[min(276px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--paper)] p-4 shadow-[0_16px_36px_rgba(0,0,0,0.2)] sm:right-5"
     >
       <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
         <span className="text-[12px] font-medium text-[var(--ink-muted)]">Theme</span>
@@ -85,6 +93,39 @@ export function ReaderSettingsPopover({
           ))}
         </div>
       </div>
+
+      {isMobile && zoom !== undefined && onZoomIn && onZoomOut && onResetZoom && (
+        <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
+          <span className="text-[12px] font-medium text-[var(--ink-muted)]">Zoom</span>
+          <div className="grid grid-cols-[40px_1fr_40px] gap-1.5">
+            <button
+              type="button"
+              onClick={onZoomOut}
+              disabled={zoom <= 1}
+              aria-label="Zoom out"
+              className="inline-flex h-[34px] items-center justify-center rounded-[5px] border border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-40"
+            >
+              <MagnifyingGlassMinus size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={onResetZoom}
+              className="h-[34px] rounded-[5px] border border-[var(--border)] text-[12.5px] font-medium tabular-nums text-[var(--ink)] hover:bg-[var(--desk)]"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={onZoomIn}
+              disabled={zoom >= 2.5}
+              aria-label="Zoom in"
+              className="inline-flex h-[34px] items-center justify-center rounded-[5px] border border-[var(--border)] text-[var(--ink-secondary)] hover:bg-[var(--desk)] disabled:opacity-40"
+            >
+              <MagnifyingGlassPlus size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {!isMobile && (
         <div className="flex flex-col gap-1.5 border-b border-[var(--border)] pb-3">
