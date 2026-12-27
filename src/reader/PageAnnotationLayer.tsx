@@ -83,7 +83,11 @@ export function PageAnnotationLayer({
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [draftNoteText, setDraftNoteText] = useState('');
   const draftTextRef = useRef('');
-  const [editorCoords, setEditorCoords] = useState<{ top: number; left: number } | null>(null);
+  const [editorCoords, setEditorCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const [liveStroke, setLiveStroke] = useState<NormalizedPoint[] | null>(null);
   const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   const [noteCursor, setNoteCursor] = useState<{ x: number; y: number } | null>(null);
@@ -299,7 +303,7 @@ export function PageAnnotationLayer({
     };
   }, [flushPendingErase]);
 
-  // Compute viewport-clamped coordinates for the portaled note editor box
+  // Compute viewport- and soft-keyboard-clamped coordinates for the portaled note editor box
   useLayoutEffect(() => {
     if (!selectedNote || selectedNote.payload.kind !== 'note' || !layerRef.current) {
       setEditorCoords(null);
@@ -313,35 +317,46 @@ export function PageAnnotationLayer({
       const layer = layerRef.current;
       if (!layer) return;
       const rect = layer.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vvWidth = vv?.width ?? window.innerWidth;
+      const vvHeight = vv?.height ?? window.innerHeight;
+      const vvTop = vv?.offsetTop ?? 0;
+      const w = Math.max(220, Math.min(EDITOR_WIDTH, vvWidth - 24));
       const rawLeft = rect.left + displayX * rect.width;
       const rawTop = rect.top + displayY * rect.height;
       const estH = editorRef.current?.offsetHeight ?? EDITOR_HEIGHT_EST;
-      const left = Math.max(
-        12,
-        Math.min(rawLeft, window.innerWidth - EDITOR_WIDTH - 12),
-      );
+      const left = Math.max(12, Math.min(rawLeft, vvWidth - w - 12));
       const preferredTop = rawTop + 14;
+      const minTop = vvTop + 8;
+      const maxTop = Math.max(minTop, vvTop + vvHeight - estH - 8);
       const top =
-        preferredTop + estH <= window.innerHeight - 12
-          ? Math.max(12, preferredTop)
-          : Math.max(12, rawTop - estH - 10);
-      setEditorCoords({ top, left });
+        preferredTop + estH <= vvTop + vvHeight - 8
+          ? Math.max(minTop, preferredTop)
+          : Math.min(maxTop, Math.max(minTop, rawTop - estH - 10));
+      setEditorCoords({ top, left, width: w });
     };
 
     updateCoords();
+    const vv = window.visualViewport;
     window.addEventListener('resize', updateCoords);
     window.addEventListener('scroll', updateCoords, true);
+    vv?.addEventListener('resize', updateCoords);
+    vv?.addEventListener('scroll', updateCoords);
     return () => {
       window.removeEventListener('resize', updateCoords);
       window.removeEventListener('scroll', updateCoords, true);
+      vv?.removeEventListener('resize', updateCoords);
+      vv?.removeEventListener('scroll', updateCoords);
     };
   }, [selectedNote, dragPos, width, height]);
 
-  // Listen for text selection completion on the underlying .textLayer in highlight/markup modes
+  // Listen for desktop mouse text selection completion in highlight/markup modes.
+  // Touch users commit via SelectionApplyButton so OS selection handles are never interrupted.
   useEffect(() => {
     if (activeTool !== 'highlight' && activeTool !== 'markup') return;
 
-    const handleSelectionEnd = () => {
+    const handleSelectionEnd = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
       const layer = layerRef.current;
       if (!layer) return;
       const selection = window.getSelection();
@@ -1105,8 +1120,8 @@ export function PageAnnotationLayer({
                     e.stopPropagation();
                     commitNotePatch(ann, { width: undefined });
                   }}
-                  className={`absolute -left-[7px] top-0 bottom-0 z-[5] flex w-[12px] cursor-ew-resize touch-none items-center justify-center transition-opacity ${
-                    isResizingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  className={`absolute -left-[9px] top-0 bottom-0 z-[5] flex w-[18px] cursor-ew-resize touch-none items-center justify-center transition-opacity sm:-left-[7px] sm:w-[12px] ${
+                    isResizingThis ? 'opacity-100' : 'opacity-55 sm:opacity-0 sm:group-hover:opacity-100'
                   }`}
                 >
                   <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
@@ -1121,8 +1136,8 @@ export function PageAnnotationLayer({
                     e.stopPropagation();
                     commitNotePatch(ann, { width: undefined });
                   }}
-                  className={`absolute -right-[7px] top-0 bottom-0 z-[5] flex w-[12px] cursor-ew-resize touch-none items-center justify-center transition-opacity ${
-                    isResizingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  className={`absolute -right-[9px] top-0 bottom-0 z-[5] flex w-[18px] cursor-ew-resize touch-none items-center justify-center transition-opacity sm:-right-[7px] sm:w-[12px] ${
+                    isResizingThis ? 'opacity-100' : 'opacity-55 sm:opacity-0 sm:group-hover:opacity-100'
                   }`}
                 >
                   <span className="block h-[14px] w-[4px] rounded-full border border-[var(--primary)] bg-[var(--paper)] shadow-xs" />
@@ -1258,7 +1273,7 @@ export function PageAnnotationLayer({
                 position: 'fixed',
                 top: editorCoords.top,
                 left: editorCoords.left,
-                width: EDITOR_WIDTH,
+                width: editorCoords.width,
               }}
               className="z-[60] flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-strong)] bg-[var(--paper)] shadow-[0_18px_40px_rgba(35,26,29,0.22),0_2px_6px_rgba(35,26,29,0.08)]"
             >
@@ -1328,7 +1343,7 @@ export function PageAnnotationLayer({
                           commitNotePatch(selectedNote, { font: fontOpt.id });
                         }}
                         style={{ fontFamily: fontOpt.fontFamily }}
-                        className={`rounded-[3px] px-1 py-1 text-center text-[12px] leading-none transition-colors ${
+                        className={`rounded-[3px] px-1 py-1.5 text-center text-[12px] leading-none transition-colors sm:py-1 ${
                           isActive
                             ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                             : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
@@ -1340,7 +1355,7 @@ export function PageAnnotationLayer({
                   })}
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
                     className="flex items-center gap-0.5 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5 text-[10.5px]"
                     role="group"
@@ -1357,7 +1372,7 @@ export function PageAnnotationLayer({
                           setPreferredNoteSize(sz.id);
                           commitNotePatch(selectedNote, { size: sz.id });
                         }}
-                        className={`rounded-[3px] px-1.5 py-0.5 font-semibold transition-colors ${
+                        className={`rounded-[3px] px-1.5 py-1 font-semibold transition-colors sm:py-0.5 ${
                           selectedPayload.size === sz.id
                             ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                             : 'text-[var(--ink-secondary)] hover:bg-[var(--desk)]'
@@ -1368,7 +1383,7 @@ export function PageAnnotationLayer({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5 sm:gap-1">
                     {FOUNTAIN_INKS.map((ink) => (
                       <button
                         key={ink.id}
@@ -1376,7 +1391,7 @@ export function PageAnnotationLayer({
                         title={`${ink.label} (${ink.color})`}
                         aria-label={ink.label}
                         onClick={() => commitNotePatch(selectedNote, {}, ink.color)}
-                        className={`h-[14px] w-[14px] rounded-full border transition-transform ${
+                        className={`h-[20px] w-[20px] rounded-full border transition-transform sm:h-[15px] sm:w-[15px] ${
                           selectedNote.color.toLowerCase() === ink.color.toLowerCase()
                             ? 'scale-110 border-[var(--ink)]'
                             : 'border-black/20 hover:scale-105'
@@ -1385,6 +1400,43 @@ export function PageAnnotationLayer({
                       />
                     ))}
                   </div>
+                </div>
+
+                {/* Compact touch-friendly box width presets */}
+                <div
+                  className="grid grid-cols-4 gap-1 rounded-[5px] border border-[var(--border)] bg-[var(--paper)] p-0.5 text-[11px] sm:hidden"
+                  role="group"
+                  aria-label="Note box width"
+                >
+                  {(
+                    [
+                      { label: 'Auto', value: undefined },
+                      { label: 'Narrow', value: 0.24 },
+                      { label: 'Medium', value: 0.42 },
+                      { label: 'Wide', value: 0.62 },
+                    ] as Array<{ label: string; value: number | undefined }>
+                  ).map((preset) => {
+                    const isActive =
+                      preset.value === undefined
+                        ? selectedPayload.width === undefined
+                        : selectedPayload.width !== undefined &&
+                          Math.abs(selectedPayload.width - preset.value) < 0.04;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => commitNotePatch(selectedNote, { width: preset.value })}
+                        className={`rounded-[3px] py-1 font-medium transition-colors ${
+                          isActive
+                            ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
+                            : 'text-[var(--ink-secondary)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
@@ -1397,14 +1449,14 @@ export function PageAnnotationLayer({
                       setDraft('');
                       onDeleteAnnotation(selectedNote.id);
                     }}
-                    className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-[5px] text-[var(--error)] hover:bg-[var(--error-bg)]"
+                    className="inline-flex h-[32px] w-[32px] items-center justify-center rounded-[5px] text-[var(--error)] hover:bg-[var(--error-bg)] sm:h-[28px] sm:w-[28px]"
                   >
                     <Trash size={14} />
                   </button>
                   <button
                     type="button"
                     onClick={commitAndCloseSelectedNote}
-                    className="inline-flex h-[28px] items-center gap-1 rounded-[5px] bg-[var(--primary)] px-2.5 text-[12px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)]"
+                    className="inline-flex h-[32px] items-center gap-1 rounded-[5px] bg-[var(--primary)] px-3 text-[12px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)] sm:h-[28px] sm:px-2.5"
                   >
                     <Check size={13} weight="bold" />
                     <span>Save</span>
