@@ -8,6 +8,7 @@ import {
   Moon,
   PaintBrush,
   Plus,
+  SpinnerGap,
   SquaresFour,
   Sun,
   UploadSimple,
@@ -250,8 +251,13 @@ export function LibraryView({
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '') || 'book';
-      triggerJsonDownload(`${slug}.bookley.json`, json);
-      showNotice('success', `Exported notes for “${book.title}”.`);
+      const outcome = await triggerJsonDownload(`${slug}.bookley.json`, json);
+      showNotice(
+        'success',
+        outcome === 'saved'
+          ? `Saved notes for “${book.title}” to Documents/Bookley.`
+          : `Exported notes for “${book.title}”.`,
+      );
     } catch {
       showNotice('error', 'Could not export notes.');
     }
@@ -260,8 +266,18 @@ export function LibraryView({
   const handleExportBackup = async () => {
     try {
       const json = await exportFullLibraryBackup();
-      triggerJsonDownload(`bookley-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
-      showNotice('success', 'Library backup saved.');
+      const outcome = await triggerJsonDownload(
+        `bookley-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        json,
+      );
+      showNotice(
+        'success',
+        outcome === 'saved'
+          ? 'Backup saved to Documents/Bookley.'
+          : outcome === 'shared'
+            ? 'Backup ready to share.'
+            : 'Library backup saved.',
+      );
     } catch {
       showNotice('error', 'Could not export backup.');
     }
@@ -288,33 +304,60 @@ export function LibraryView({
     }
   };
 
-  // Close open Library modals cleanly on Escape
+  // Close open Library modals cleanly on Escape and Android hardware Back button
   useEffect(() => {
-    const anyModalOpen =
-      Boolean(pendingPasswordFile) ||
-      Boolean(editingBook) ||
-      Boolean(coverEditingBook) ||
-      Boolean(detailsBook) ||
-      showNewShelf;
-    if (!anyModalOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+    const closeTopModal = (): boolean => {
       if (pendingPasswordFile) {
         setPendingPasswordFile(null);
         setPasswordInput('');
-      } else if (editingBook) {
+        return true;
+      }
+      if (editingBook) {
         setEditingBook(null);
-      } else if (coverEditingBook) {
+        return true;
+      }
+      if (coverEditingBook) {
         setCoverEditingBook(null);
-      } else if (detailsBook) {
+        return true;
+      }
+      if (detailsBook) {
         setDetailsBook(null);
-      } else if (showNewShelf) {
+        return true;
+      }
+      if (customizingTarget.open) {
+        setCustomizingTarget({ open: false, category: null });
+        return true;
+      }
+      if (showNewShelf) {
         setShowNewShelf(false);
+        return true;
+      }
+      return false;
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      closeTopModal();
+    };
+    const onBookleyBack = (event: Event) => {
+      if (closeTopModal()) {
+        event.preventDefault();
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [pendingPasswordFile, editingBook, coverEditingBook, detailsBook, showNewShelf]);
+    window.addEventListener('bookley-back', onBookleyBack);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('bookley-back', onBookleyBack);
+    };
+  }, [
+    pendingPasswordFile,
+    editingBook,
+    coverEditingBook,
+    detailsBook,
+    customizingTarget.open,
+    showNewShelf,
+  ]);
 
   const openRename = (book: BookRecord) => {
     setEditingBook(book);
@@ -507,13 +550,13 @@ export function LibraryView({
       />
 
       {/* Minimal Single-Row Header */}
-      <header className="border-b border-[var(--border)] bg-[var(--paper)] px-4 py-3 md:px-7">
-        <div className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-3 md:gap-5">
-          <span className="font-brand text-[28px] leading-none tracking-[0.01em] text-[var(--ink)] md:text-[36px]">
+      <header className="safe-pt border-b border-[var(--border)] bg-[var(--paper)] px-3 py-2.5 sm:px-4 sm:py-3 md:px-7">
+        <div className="mx-auto flex max-w-[1220px] flex-nowrap items-center justify-between gap-2 sm:gap-3 md:gap-5">
+          <span className="font-brand shrink-0 text-[25px] leading-none tracking-[0.01em] text-[var(--ink)] sm:text-[28px] md:text-[36px]">
             Bookley
           </span>
 
-          {/* Desktop Center Search + Filter Tabs */}
+          {/* Desktop Center Search */}
           <div className="hidden items-center gap-5 md:flex">
             <label className="flex w-[220px] items-center gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--canvas)] px-3 py-1.5 text-[13.5px] text-[var(--ink-muted)]">
               <MagnifyingGlass size={16} aria-hidden="true" />
@@ -528,7 +571,7 @@ export function LibraryView({
             </label>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <div
               role="group"
               aria-label="Library view mode"
@@ -539,26 +582,26 @@ export function LibraryView({
                 aria-label="Standing Bookshelf view"
                 aria-pressed={viewMode === 'shelf'}
                 onClick={() => changeViewMode('shelf')}
-                className={`inline-flex h-[38px] w-[38px] items-center justify-center transition-colors ${
+                className={`inline-flex h-[34px] w-[34px] items-center justify-center transition-colors sm:h-[38px] sm:w-[38px] ${
                   viewMode === 'shelf'
                     ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <Books size={18} />
+                <Books size={17} />
               </button>
               <button
                 type="button"
                 aria-label="Cover Grid view"
                 aria-pressed={viewMode === 'grid'}
                 onClick={() => changeViewMode('grid')}
-                className={`inline-flex h-[38px] w-[38px] items-center justify-center transition-colors ${
+                className={`inline-flex h-[34px] w-[34px] items-center justify-center transition-colors sm:h-[38px] sm:w-[38px] ${
                   viewMode === 'grid'
                     ? 'bg-[var(--primary-tint)] text-[var(--primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <SquaresFour size={18} />
+                <SquaresFour size={17} />
               </button>
             </div>
 
@@ -568,9 +611,9 @@ export function LibraryView({
                 onClick={() => setCustomizingTarget({ open: true, category: null })}
                 title="Customize shelf"
                 aria-label="Customize shelf"
-                className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+                className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:h-[38px] sm:w-[38px]"
               >
-                <PaintBrush size={19} />
+                <PaintBrush size={18} />
               </button>
             )}
 
@@ -579,27 +622,32 @@ export function LibraryView({
               onClick={() => setShowNewShelf(true)}
               title="New shelf category"
               aria-label="New shelf category"
-              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:h-[38px] sm:w-[38px]"
             >
-              <FolderSimplePlus size={19} />
+              <FolderSimplePlus size={18} />
             </button>
 
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[7px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)] sm:h-[38px] sm:w-[38px]"
             >
-              {theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}
+              {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
             </button>
 
             <button
               type="button"
               disabled={isImporting}
+              aria-label={isImporting ? 'Adding PDF' : 'Add PDF'}
               onClick={() => fileInputRef.current?.click()}
-              className="ml-1 inline-flex min-h-[38px] items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-3.5 py-2 text-[13.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)] disabled:opacity-60"
+              className="ml-0.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-2.5 py-1.5 text-[13.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)] disabled:opacity-60 sm:ml-1 sm:min-h-[38px] sm:px-3.5 sm:py-2"
             >
-              <Plus size={16} aria-hidden="true" />
+              {isImporting ? (
+                <SpinnerGap size={16} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus size={16} aria-hidden="true" />
+              )}
               <span className="hidden sm:inline">{isImporting ? 'Adding...' : 'Add PDF'}</span>
             </button>
           </div>
@@ -629,7 +677,7 @@ export function LibraryView({
               illustration={emptyLibrarySvg}
               illustrationAlt="Quiet empty bookshelf illustration"
               title="Your shelf is quiet"
-              description="Drop a PDF anywhere or choose a book from your device to begin reading."
+              description="Choose a PDF from your device or drop one here to begin reading."
               actionLabel="Add PDF"
               actionIcon={<Plus size={16} aria-hidden="true" />}
               onAction={() => fileInputRef.current?.click()}
@@ -655,7 +703,12 @@ export function LibraryView({
               </h1>
               <span className="text-[13px] text-[var(--ink-muted)]">
                 {filteredBooks.length} {filteredBooks.length === 1 ? 'book' : 'books'}
-                {viewMode === 'shelf' ? ' · click to turn · drag books & props' : ''}
+                {viewMode === 'shelf' && (
+                  <>
+                    <span className="hidden sm:inline"> · click to turn · drag books &amp; props</span>
+                    <span className="sm:hidden"> · tap to turn</span>
+                  </>
+                )}
               </span>
             </div>
 
@@ -698,7 +751,7 @@ export function LibraryView({
       </main>
 
       {/* Quiet Backup Footer */}
-      <footer className="mx-auto flex w-full max-w-[1180px] items-center justify-end gap-3 px-4 pb-5 pt-2 text-[12px] text-[var(--ink-muted)] md:px-8">
+      <footer className="safe-pb mx-auto flex w-full max-w-[1180px] items-center justify-end gap-3 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
         {(books.length > 0 || categories.length > 0) && (
           <>
             <button
