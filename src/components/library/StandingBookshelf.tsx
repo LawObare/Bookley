@@ -10,7 +10,15 @@ import type {
 } from '@/db/schema';
 import type { ShelfStylePreferences } from '@/hooks/useShelfCustomization';
 import { BookContextMenu } from './BookContextMenu';
-import { isShelfDecorId, SHELF_WOOD_THEMES, ShelfDecorItem } from './ShelfDecor';
+import {
+  clampDecorX,
+  DECOR_X_MAX,
+  DECOR_X_MIN,
+  isShelfDecorId,
+  resolveFreeDecorX,
+  SHELF_WOOD_THEMES,
+  ShelfDecorItem,
+} from './ShelfDecor';
 import { computeSpineDimensions, getContrastTextColor } from './colorUtils';
 
 interface StandingBookshelfProps {
@@ -30,7 +38,7 @@ interface StandingBookshelfProps {
     fromShelfKey: string,
     decorIndex: number,
     toShelfKey: string,
-    slot: number,
+    target: { slot: number; x?: number; tier?: number },
   ) => void;
   onExportNotes: (book: BookRecord) => void;
   onDeleteBook: (book: BookRecord) => void;
@@ -59,9 +67,15 @@ interface ShelfGroup {
   decor: ShelfDecorPlacement[];
 }
 
-type DragItem =
-  | { type: 'book'; bookId: string; fromKey: string }
-  | { type: 'decor'; decorIndex: number; decorId: ShelfDecorId; fromKey: string };
+type DragItem = { type: 'book'; bookId: string; fromKey: string };
+
+interface DecorDragPreview {
+  shelfKey: string;
+  tier: number;
+  mode: 'free' | 'slot';
+  x: number;
+  slot: number;
+}
 
 interface DropTarget {
   shelfKey: string;
@@ -73,14 +87,34 @@ function resolveDecorPlacements(
   placements?: ShelfDecorPlacement[],
 ): ShelfDecorPlacement[] {
   if (placements && placements.length === decor.length) {
-    return placements.filter((p) => isShelfDecorId(p.id));
+    return placements
+      .filter((p) => isShelfDecorId(p.id))
+      .map((p) => ({
+        id: p.id,
+        slot: p.slot,
+        ...(typeof p.x === 'number' && Number.isFinite(p.x) ? { x: clampDecorX(p.x) } : {}),
+        ...(typeof p.tier === 'number' && Number.isInteger(p.tier) && p.tier >= 0
+          ? { tier: p.tier }
+          : {}),
+      }));
   }
   return decor
     .filter(isShelfDecorId)
-    .map((id, idx) => ({
-      id,
-      slot: placements?.[idx]?.slot ?? 999,
-    }));
+    .map((id, idx) => {
+      const existing = placements?.[idx];
+      return {
+        id,
+        slot: existing?.slot ?? 999,
+        ...(typeof existing?.x === 'number' && Number.isFinite(existing.x)
+          ? { x: clampDecorX(existing.x) }
+          : {}),
+        ...(typeof existing?.tier === 'number' &&
+        Number.isInteger(existing.tier) &&
+        existing.tier >= 0
+          ? { tier: existing.tier }
+          : {}),
+      };
+    });
 }
 
 function sortShelfBooks(list: BookRecord[]): BookRecord[] {
@@ -121,6 +155,30 @@ export function StandingBookshelf({
   const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
   const [dragItem, setDragItem] = useState<DragItem | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [decorDragPreview, setDecorDragPreview] = useState<{
+    fromKey: string;
+    decorIndex: number;
+    decorId: ShelfDecorId;
+    target: DecorDragPreview;
+  } | null>(null);
+  const decorDragRef = useRef<{
+    fromKey: string;
+    decorIndex: number;
+    decorId: ShelfDecorId;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const decorDragPreviewRef = useRef<{
+    fromKey: string;
+    decorIndex: number;
+    decorId: ShelfDecorId;
+    target: DecorDragPreview;
+  } | null>(null);
+  decorDragPreviewRef.current = decorDragPreview;
+  const onMoveDecorRef = useRef(onMoveDecor);
+  onMoveDecorRef.current = onMoveDecor;
   const shelfContainerRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
   const wood = SHELF_WOOD_THEMES[shelfStyle.wood];
@@ -186,6 +244,163 @@ export function StandingBookshelf({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [selectedBookId, selectedDecor]);
 
+  // Pointer-event dragging for shelf props (works identically on desktop mouse and mobile touch)
+  useEffect(() => {
+    const hitTestDecorTarget = (
+      clientX: number,
+      clientY: number,
+    ): DecorDragPreview | null => {
+      const container = shelfContainerRef.current;
+      if (!container) return null;
+      const tierEls = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-shelf-tier="true"]'),
+      );
+      if (tierEls.length === 0) return null;
+
+      let chosen: HTMLElement | null = null;
+      let bestDist = 36;
+      for (const el of tierEls) {
+        const rect = el.getBoundingClientRect();
+        if (clientY >= rect.top && clientY <= rect.bottom) {
+          chosen = el;
+          break;
+        }
+        const dist = clientY < rect.top ? rect.top - clientY : clientY - rect.bottom;
+        if (dist < bestDist) {
+          bestDist = dist;
+          chosen = el;
+        }
+      }
+      if (!chosen) return null;
+
+      const shelfKey = chosen.dataset.shelfKey ?? '';
+      const tier = Number(chosen.dataset.tierIndex ?? '0');
+      const tierRect = chosen.getBoundingClientRect();
+      const inset = tierRect.width < 640 ? 20 : 34;
+      const innerLeft = tierRect.left + inset;
+      const innerWidth = Math.max(1, tierRect.width - inset * 2);
+
+      const bookEls = Array.from(
+        chosen.querySelectorAll<HTMLElement>('[data-shelf-book]'),
+      );
+      if (bookEls.length > 0) {
+        const firstRect = bookEls[0].getBoundingClientRect();
+        const lastRect = bookEls[bookEls.length - 1].getBoundingClientRect();
+        if (clientX >= firstRect.left - 10 && clientX <= lastRect.right + 8) {
+          for (const bookEl of bookEls) {
+            const bRect = bookEl.getBoundingClientRect();
+            if (clientX < bRect.left + bRect.width / 2) {
+              const bookIdx = Number(bookEl.dataset.shelfBook ?? '0');
+              return {
+                shelfKey,
+                tier,
+                mode: 'slot',
+                x: clampDecorX((clientX - innerLeft) / innerWidth),
+                slot: bookIdx,
+              };
+            }
+          }
+          const lastIdx = Number(
+            bookEls[bookEls.length - 1].dataset.shelfBook ?? '0',
+          );
+          return {
+            shelfKey,
+            tier,
+            mode: 'slot',
+            x: clampDecorX((clientX - innerLeft) / innerWidth),
+            slot: lastIdx + 1,
+          };
+        }
+        if (clientX > lastRect.right + 8) {
+          const minOpenX = (lastRect.right + 34 - innerLeft) / innerWidth;
+          return {
+            shelfKey,
+            tier,
+            mode: 'free',
+            x: clampDecorX(Math.max((clientX - innerLeft) / innerWidth, minOpenX)),
+            slot: 999,
+          };
+        }
+      }
+
+      return {
+        shelfKey,
+        tier,
+        mode: 'free',
+        x: clampDecorX((clientX - innerLeft) / innerWidth),
+        slot: 999,
+      };
+    };
+
+    const onMove = (event: PointerEvent) => {
+      const drag = decorDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) {
+          return;
+        }
+        drag.moved = true;
+        setSelectedBookId(null);
+        setSelectedDecor(null);
+      }
+      event.preventDefault();
+      const target = hitTestDecorTarget(event.clientX, event.clientY);
+      if (target) {
+        setDecorDragPreview({
+          fromKey: drag.fromKey,
+          decorIndex: drag.decorIndex,
+          decorId: drag.decorId,
+          target,
+        });
+      }
+    };
+
+    const onUp = (event: PointerEvent) => {
+      const drag = decorDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      decorDragRef.current = null;
+      const preview = decorDragPreviewRef.current;
+      setDecorDragPreview(null);
+
+      if (!drag.moved) {
+        setSelectedBookId(null);
+        setSelectedDecor((prev) =>
+          prev?.shelfKey === drag.fromKey && prev.decorIndex === drag.decorIndex
+            ? null
+            : { shelfKey: drag.fromKey, decorIndex: drag.decorIndex },
+        );
+        return;
+      }
+
+      if (preview) {
+        onMoveDecorRef.current(
+          drag.fromKey,
+          drag.decorIndex,
+          preview.target.shelfKey,
+          preview.target.mode === 'slot'
+            ? { slot: preview.target.slot }
+            : { slot: 999, x: preview.target.x, tier: preview.target.tier },
+        );
+      }
+    };
+
+    const onCancel = (event: PointerEvent) => {
+      const drag = decorDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      decorDragRef.current = null;
+      setDecorDragPreview(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+  }, []);
+
   const spring = reduceMotion
     ? { duration: 0 }
     : ({ type: 'spring', duration: 0.56, bounce: 0.1 } as const);
@@ -238,13 +453,8 @@ export function StandingBookshelf({
     const targetCategoryId = group.category ? group.category.id : null;
     const targetSlot =
       dropTarget && dropTarget.shelfKey === group.key ? dropTarget.slot : 999;
-
-    if (dragItem.type === 'book') {
-      const insertIndex = targetSlot === 999 ? group.books.length : targetSlot;
-      onReorderBook(dragItem.bookId, targetCategoryId, insertIndex);
-    } else {
-      onMoveDecor(dragItem.fromKey, dragItem.decorIndex, group.key, targetSlot);
-    }
+    const insertIndex = targetSlot === 999 ? group.books.length : targetSlot;
+    onReorderBook(dragItem.bookId, targetCategoryId, insertIndex);
     setSelectedBookId(null);
     clearDrag();
   };
@@ -260,7 +470,9 @@ export function StandingBookshelf({
   return (
     <div ref={shelfContainerRef} className="flex flex-col gap-9">
       {groups.map((group) => {
-        const isShelfHovered = dragItem !== null && dropTarget?.shelfKey === group.key;
+        const isShelfHovered =
+          (dragItem !== null && dropTarget?.shelfKey === group.key) ||
+          decorDragPreview?.target.shelfKey === group.key;
         const tiers: Array<{ startIdx: number; books: BookRecord[] }> = [];
         if (group.books.length === 0) {
           tiers.push({ startIdx: 0, books: [] });
@@ -270,55 +482,88 @@ export function StandingBookshelf({
           }
         }
 
-        const renderDecorNode = (item: ShelfDecorPlacement, decorIndex: number) => {
+        // Partition props into inline bookend items vs freely positioned shelf-floor items
+        const freeDecorByTier: Array<
+          Array<{ item: ShelfDecorPlacement; decorIndex: number; resolvedX: number }>
+        > = tiers.map(() => []);
+        let freeCounter = 0;
+        group.decor.forEach((item, decorIndex) => {
+          const isInlineBookend =
+            item.x === undefined && item.slot >= 0 && item.slot < group.books.length;
+          if (isInlineBookend) return;
+          const targetTier =
+            item.tier !== undefined
+              ? Math.max(0, Math.min(item.tier, tiers.length - 1))
+              : tiers.length - 1;
+          freeDecorByTier[targetTier].push({
+            item,
+            decorIndex,
+            resolvedX: resolveFreeDecorX(item, freeCounter),
+          });
+          freeCounter += 1;
+        });
+
+        const renderDecorNode = (
+          item: ShelfDecorPlacement,
+          decorIndex: number,
+          mode: 'inline' | 'free',
+          resolvedX: number,
+          tierIdx: number,
+        ) => {
           const isBeingDragged =
-            dragItem?.type === 'decor' &&
-            dragItem.fromKey === group.key &&
-            dragItem.decorIndex === decorIndex;
+            decorDragPreview?.fromKey === group.key &&
+            decorDragPreview.decorIndex === decorIndex;
           const isDecorSelected =
             selectedDecor?.shelfKey === group.key &&
             selectedDecor.decorIndex === decorIndex;
-          const rawSlot =
-            item.slot >= group.books.length || item.slot < 0 ? group.books.length : item.slot;
-          const canMoveLeft = rawSlot > 0;
-          const canMoveRight = rawSlot < group.books.length;
+
+          const canMoveLeft = mode === 'free' ? resolvedX > DECOR_X_MIN + 0.005 : item.slot > 0;
+          const canMoveRight = mode === 'free' ? resolvedX < DECOR_X_MAX - 0.005 : true;
 
           return (
             <div
               key={`decor-${group.key}-${decorIndex}-${item.id}`}
-              draggable
-              onDragStart={(e) => {
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
                 e.stopPropagation();
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', `decor:${item.id}`);
-                setSelectedBookId(null);
-                setSelectedDecor(null);
-                setDragItem({
-                  type: 'decor',
+                decorDragRef.current = {
+                  fromKey: group.key,
                   decorIndex,
                   decorId: item.id,
-                  fromKey: group.key,
-                });
+                  pointerId: e.pointerId,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  moved: false,
+                };
               }}
-              onDragEnd={clearDrag}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedBookId(null);
-                setSelectedDecor((prev) =>
-                  prev?.shelfKey === group.key && prev.decorIndex === decorIndex
-                    ? null
-                    : { shelfKey: group.key, decorIndex },
-                );
-              }}
-              title="Tap or drag to move prop"
-              className={`relative shrink-0 self-end cursor-grab drop-shadow-[0_6px_4px_rgba(0,0,0,0.42)] transition-transform hover:-translate-y-[2px] active:cursor-grabbing ${
-                isBeingDragged ? 'opacity-45' : ''
-              } ${isDecorSelected ? 'z-30 -translate-y-[2px] ring-2 ring-[var(--primary)]/70 rounded-[6px]' : ''}`}
+              onClick={(e) => e.stopPropagation()}
+              title="Drag anywhere on a shelf · Tap to nudge"
+              style={
+                mode === 'free'
+                  ? { left: `${resolvedX * 100}%`, bottom: 12 }
+                  : { transform: 'translateZ(2px)' }
+              }
+              className={`${
+                mode === 'free'
+                  ? 'pointer-events-auto absolute -translate-x-1/2'
+                  : `relative shrink-0 self-end ${
+                      item.slot > 0 ? 'ml-[26px] mr-[22px]' : 'mr-[22px]'
+                    }`
+              } cursor-grab touch-none select-none drop-shadow-[0_6px_4px_rgba(0,0,0,0.42)] transition-opacity active:cursor-grabbing ${
+                isBeingDragged ? 'opacity-30' : ''
+              } ${
+                isDecorSelected
+                  ? 'z-30 rounded-[6px] ring-2 ring-[var(--primary)]/70'
+                  : mode === 'inline'
+                    ? 'z-[2]'
+                    : ''
+              }`}
             >
               {isDecorSelected && (
                 <div
                   role="group"
                   aria-label="Move prop"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   className="absolute -top-9 left-1/2 z-40 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--paper)] p-0.5 shadow-md"
                 >
@@ -326,7 +571,19 @@ export function StandingBookshelf({
                     type="button"
                     disabled={!canMoveLeft}
                     aria-label="Move prop left"
-                    onClick={() => onMoveDecor(group.key, decorIndex, group.key, rawSlot - 1)}
+                    onClick={() => {
+                      if (mode === 'free') {
+                        onMoveDecor(group.key, decorIndex, group.key, {
+                          slot: 999,
+                          x: clampDecorX(resolvedX - 0.08),
+                          tier: tierIdx,
+                        });
+                      } else {
+                        onMoveDecor(group.key, decorIndex, group.key, {
+                          slot: Math.max(0, item.slot - 1),
+                        });
+                      }
+                    }}
                     className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-30"
                   >
                     <CaretLeft size={14} weight="bold" />
@@ -336,8 +593,23 @@ export function StandingBookshelf({
                     disabled={!canMoveRight}
                     aria-label="Move prop right"
                     onClick={() => {
-                      const next = rawSlot + 1 >= group.books.length ? 999 : rawSlot + 1;
-                      onMoveDecor(group.key, decorIndex, group.key, next);
+                      if (mode === 'free') {
+                        onMoveDecor(group.key, decorIndex, group.key, {
+                          slot: 999,
+                          x: clampDecorX(resolvedX + 0.08),
+                          tier: tierIdx,
+                        });
+                      } else if (item.slot + 1 < group.books.length) {
+                        onMoveDecor(group.key, decorIndex, group.key, {
+                          slot: item.slot + 1,
+                        });
+                      } else {
+                        onMoveDecor(group.key, decorIndex, group.key, {
+                          slot: 999,
+                          x: 0.65,
+                          tier: tierIdx,
+                        });
+                      }
                     }}
                     className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-full text-[var(--ink)] hover:bg-[var(--desk)] disabled:opacity-30"
                   >
@@ -411,17 +683,46 @@ export function StandingBookshelf({
                 const isLastTier = tierIdx === tiers.length - 1;
                 const endIdx = tier.startIdx + tier.books.length;
                 const leftRightItems: ReactNode[] = [];
-                const rightDecorItems: ReactNode[] = [];
+                const tierFreeDecor = freeDecorByTier[tierIdx] ?? [];
+                const tierHasSelectedBook = tier.books.some((b) => b.id === selectedBookId);
+                const previewOnThisTier =
+                  decorDragPreview &&
+                  decorDragPreview.target.shelfKey === group.key &&
+                  decorDragPreview.target.tier === tierIdx
+                    ? decorDragPreview
+                    : null;
+                const tierHasActiveProp =
+                  Boolean(previewOnThisTier?.target.mode === 'free') ||
+                  tierFreeDecor.some(
+                    (entry) =>
+                      selectedDecor?.shelfKey === group.key &&
+                      selectedDecor.decorIndex === entry.decorIndex,
+                  );
 
                 tier.books.forEach((book, localIdx) => {
                   const bookIdx = tier.startIdx + localIdx;
                   group.decor.forEach((item, decorIndex) => {
-                    if (Math.max(0, item.slot) === bookIdx) {
-                      leftRightItems.push(renderDecorNode(item, decorIndex));
+                    if (
+                      item.x === undefined &&
+                      item.slot >= 0 &&
+                      item.slot < group.books.length &&
+                      item.slot === bookIdx
+                    ) {
+                      leftRightItems.push(
+                        renderDecorNode(item, decorIndex, 'inline', 0, tierIdx),
+                      );
                     }
                   });
 
-                  if (dropTarget?.shelfKey === group.key && dropTarget.slot === bookIdx && dragItem) {
+                  const showBookDropLine =
+                    dropTarget?.shelfKey === group.key &&
+                    dropTarget.slot === bookIdx &&
+                    dragItem;
+                  const showDecorSlotLine =
+                    decorDragPreview?.target.mode === 'slot' &&
+                    decorDragPreview.target.shelfKey === group.key &&
+                    decorDragPreview.target.slot === bookIdx;
+                  if (showBookDropLine || showDecorSlotLine) {
                     leftRightItems.push(renderDropLine(`drop-${group.key}-${bookIdx}`));
                   }
 
@@ -437,6 +738,7 @@ export function StandingBookshelf({
                   leftRightItems.push(
                     <div
                       key={book.id}
+                      data-shelf-book={bookIdx}
                       draggable
                       onDragStart={(e) => {
                         e.stopPropagation();
@@ -653,27 +955,28 @@ export function StandingBookshelf({
                   );
                 });
 
-                if (
+                const showEndBookDrop =
                   dropTarget?.shelfKey === group.key &&
                   dropTarget.slot === endIdx &&
                   dragItem &&
                   tier.books.length > 0 &&
-                  isLastTier
-                ) {
+                  isLastTier;
+                const showEndDecorSlotDrop =
+                  decorDragPreview?.target.mode === 'slot' &&
+                  decorDragPreview.target.shelfKey === group.key &&
+                  decorDragPreview.target.slot === endIdx &&
+                  tier.books.length > 0 &&
+                  isLastTier;
+                if (showEndBookDrop || showEndDecorSlotDrop) {
                   leftRightItems.push(renderDropLine(`drop-${group.key}-end`));
-                }
-
-                if (isLastTier) {
-                  group.decor.forEach((item, decorIndex) => {
-                    if (item.slot >= group.books.length || item.slot < 0) {
-                      rightDecorItems.push(renderDecorNode(item, decorIndex));
-                    }
-                  });
                 }
 
                 return (
                   <div
                     key={`${group.key}-tier-${tierIdx}`}
+                    data-shelf-tier="true"
+                    data-shelf-key={group.key}
+                    data-tier-index={tierIdx}
                     className={`relative overflow-visible rounded-[8px] border border-black/25 shadow-[inset_0_16px_30px_rgba(0,0,0,0.38)] transition-shadow ${
                       isShelfHovered ? 'ring-2 ring-inset ring-[var(--primary)]/60' : ''
                     }`}
@@ -755,7 +1058,9 @@ export function StandingBookshelf({
                     )}
 
                     <div
-                      className="scrollbar-none relative flex min-h-[252px] flex-nowrap items-end gap-[6px] overflow-x-auto px-5 pt-10 pb-[18px] sm:overflow-visible sm:px-12 sm:pt-9 sm:pb-[14px]"
+                      className={`scrollbar-none relative flex min-h-[252px] flex-nowrap items-end gap-[6px] overflow-x-auto px-5 pt-10 pb-[18px] sm:overflow-visible sm:px-12 sm:pt-9 sm:pb-[14px] ${
+                        tierHasSelectedBook ? 'z-20' : 'z-[2]'
+                      }`}
                       style={{ perspective: '1800px', perspectiveOrigin: '50% 32%' }}
                     >
                       {group.books.length === 0 ? (
@@ -765,13 +1070,32 @@ export function StandingBookshelf({
                       ) : (
                         leftRightItems
                       )}
-
-                      {rightDecorItems.length > 0 && (
-                        <div className="ml-auto flex shrink-0 items-end gap-2 self-end">
-                          {rightDecorItems}
-                        </div>
-                      )}
                     </div>
+
+                    {/* Free-placement floor layer: place props anywhere left, center, or right */}
+                    {(tierFreeDecor.length > 0 || previewOnThisTier?.target.mode === 'free') && (
+                      <div
+                        className={`pointer-events-none absolute inset-x-[20px] top-0 bottom-[26px] sm:inset-x-[34px] ${
+                          tierHasActiveProp ? 'z-30' : 'z-[4]'
+                        }`}
+                      >
+                        {tierFreeDecor.map(({ item, decorIndex, resolvedX }) =>
+                          renderDecorNode(item, decorIndex, 'free', resolvedX, tierIdx),
+                        )}
+                        {previewOnThisTier?.target.mode === 'free' && (
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              left: `${previewOnThisTier.target.x * 100}%`,
+                              bottom: 16,
+                            }}
+                            className="pointer-events-none absolute -translate-x-1/2 rounded-[6px] opacity-90 drop-shadow-[0_12px_10px_rgba(0,0,0,0.48)] ring-2 ring-[var(--primary)]/75"
+                          >
+                            <ShelfDecorItem id={previewOnThisTier.decorId} />
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Clean beveled wooden shelf ledge */}
                     <div
