@@ -46,6 +46,15 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.6" date="2026-12-28">
+      <description>
+        <p>Restore the Bookley adaptive launcher icon in CI-built Android APKs.</p>
+        <ul>
+          <li>Anchor .gitignore entries to repo root so src-tauri/icons/android/ is tracked in Git for GitHub Actions builds</li>
+          <li>Require Bookley adaptive icons in prepare-android.mjs and sync ic_launcher_round.xml with ic_launcher.xml</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-28">
       <description>
         <p>Windows x64 NSIS installer builds with signed in-app auto-updates and unified multi-OS updater manifests.</p>

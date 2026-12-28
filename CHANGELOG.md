@@ -3,6 +3,17 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-12-28
+
+Restores the Bookley adaptive launcher icon in CI-built Android APKs.
+
+### Fixed
+- **Android Launcher Icon in CI Releases**: Anchored `.gitignore` rules to `/android`, `/ios`, and `/src-tauri/icons/ios` so `src-tauri/icons/android/` is tracked in Git instead of silently ignored during GitHub Actions builds (previous CI APKs `v0.1.1`-`v0.1.5` had fallen back to Capacitor's default icon).
+- **Android Icon Preparation Guard**: Updated `scripts/prepare-android.mjs` to fail loudly if `src-tauri/icons/android/` is missing and to sync `mipmap-anydpi-v26/ic_launcher_round.xml` with `mipmap-anydpi-v26/ic_launcher.xml`.
+
+### Changed
+- **Direct Download Links**: Updated `README.md` links and commands to `v0.1.6`.
+
 ## [0.1.5] - 2026-12-28
 
 Windows x64 NSIS installer builds with signed in-app auto-updates, unified multi-OS updater manifests, and tightened release URL validation.
