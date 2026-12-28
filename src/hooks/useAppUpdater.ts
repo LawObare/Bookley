@@ -32,6 +32,8 @@ function detectUpdaterMode(): UpdaterMode {
 const VALID_INSTALL_KINDS = new Set<DesktopInstallKind>([
   'appimage',
   'deb',
+  'nsis',
+  'msi',
   'flatpak',
   'snap',
   'other',
@@ -39,7 +41,7 @@ const VALID_INSTALL_KINDS = new Set<DesktopInstallKind>([
 
 /**
  * Silent, opt-in cross-platform updater backed by:
- * - Tauri v2 (`@tauri-apps/plugin-updater`) on Linux desktop (AppImage & `.deb` self-updates; Flatpak/Snap link to release).
+ * - Tauri v2 (`@tauri-apps/plugin-updater`) on Linux and Windows desktop (AppImage, `.deb`, NSIS, and MSI self-updates; Flatpak/Snap link to release).
  * - GitHub Releases API (read-only, no custom headers) on Capacitor Android with direct APK link.
  * Completely inert on web browsers and jsdom tests.
  */
@@ -62,7 +64,11 @@ export function useAppUpdater() {
   const abortRef = useRef<AbortController | null>(null);
 
   const canSelfInstall =
-    mode === 'tauri' && (installKind === 'appimage' || installKind === 'deb');
+    mode === 'tauri' &&
+    (installKind === 'appimage' ||
+      installKind === 'deb' ||
+      installKind === 'nsis' ||
+      installKind === 'msi');
 
   const releaseHandle = useCallback(() => {
     const handle = updateRef.current;
