@@ -13,6 +13,7 @@ function BookleyApp() {
   const {
     books,
     categories,
+    isLoading,
     importFiles,
     renameBook,
     updateBookCover,
@@ -175,6 +176,7 @@ function BookleyApp() {
     <LibraryView
       books={books}
       categories={categories}
+      isLoading={isLoading}
       theme={theme}
       onToggleTheme={toggleTheme}
       onOpenBook={(book) => void handleOpenBook(book)}
