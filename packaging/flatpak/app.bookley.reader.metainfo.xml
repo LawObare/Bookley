@@ -46,6 +46,15 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.5" date="2026-12-28">
+      <description>
+        <p>Windows x64 NSIS installer builds with signed in-app auto-updates and unified multi-OS updater manifests.</p>
+        <ul>
+          <li>Add automated Windows x64 NSIS installer builds (Bookley_0.1.5_x64-setup.exe) with Tauri updater signing</li>
+          <li>Unify Linux and Windows targets in latest.json (linux-x86_64-appimage, linux-x86_64-deb, windows-x86_64-nsis) and tighten release URL allowlisting</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-12-28">
       <description>
         <p>In-app update notifications and APK downloads on Android, signed Linux .deb auto-updates, and unified app versioning.</p>
