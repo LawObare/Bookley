@@ -299,7 +299,23 @@ async function renderCoverThumbnail(
   }
 }
 
-export async function ingestPdfFile(file: File, password?: string): Promise<IngestPdfResult> {
+/**
+ * Validates a chosen upload shelf ID against existing categories, falling back to `null` (General)
+ * if unset or if the referenced shelf no longer exists.
+ */
+export function resolveUploadCategoryId(
+  selectedId: string | null | undefined,
+  categories: Array<{ id: string }>,
+): string | null {
+  if (!selectedId) return null;
+  return categories.some((c) => c.id === selectedId) ? selectedId : null;
+}
+
+export async function ingestPdfFile(
+  file: File,
+  password?: string,
+  categoryId?: string | null,
+): Promise<IngestPdfResult> {
   const bytes = await file.arrayBuffer();
   if (!hasPdfHeader(new Uint8Array(bytes))) {
     throw new InvalidPdfError('This file is not a valid PDF document.');
@@ -350,6 +366,7 @@ export async function ingestPdfFile(file: File, password?: string): Promise<Inge
       coverColor,
       currentPage: 1,
       shelf: 'unread',
+      categoryId: categoryId ?? null,
       storageKind: driver.kind,
       fileSize: file.size,
       addedAt: new Date().toISOString(),

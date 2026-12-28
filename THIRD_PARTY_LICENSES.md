@@ -16,7 +16,8 @@ This document lists the third-party fonts, artwork, icon sets, online data sourc
 
 ## Illustrations (Empty & Error States)
 
-- **5 recolored `rafiki` SVGs in `src/assets/illustrations/`** (`empty-library.svg`, `empty-notes.svg`, `empty-search.svg`, `error-not-found.svg`, `error-pdf.svg`).
+- **`src/assets/illustrations/empty-library.svg`** — Original Bookley neutral wooden-bookshelf vector artwork, licensed under `GPL-3.0-only`.
+- **4 recolored `rafiki` SVGs in `src/assets/illustrations/`** (`empty-notes.svg`, `empty-search.svg`, `error-not-found.svg`, `error-pdf.svg`).
   - **Illustrations by Storyset** — [https://storyset.com](https://storyset.com) (Freepik License, free with attribution).
 
 ---

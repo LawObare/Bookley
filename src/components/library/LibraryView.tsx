@@ -32,6 +32,7 @@ import {
   InvalidPdfError,
   PdfPasswordRequiredError,
   resizeImageToCoverBlob,
+  resolveUploadCategoryId,
 } from '@/db/importPdf';
 import type {
   BookRecord,
@@ -74,6 +75,7 @@ interface LibraryViewProps {
   onImportFiles: (
     files: FileList | File[],
     password?: string,
+    categoryId?: string | null,
   ) => Promise<Array<{ status: 'added' | 'duplicate'; book: BookRecord }>>;
   onRenameBook: (id: string, title: string, author: string) => Promise<void>;
   onUpdateBookCover: (
@@ -128,7 +130,13 @@ export function LibraryView({
   const [pendingPasswordFile, setPendingPasswordFile] = useState<{
     file: File;
     incorrect: boolean;
+    categoryId: string | null;
   } | null>(null);
+  const [pendingUploadFiles, setPendingUploadFiles] = useState<File[] | null>(null);
+  const [uploadCategoryId, setUploadCategoryId] = useState<string | null>(null);
+  const [lastUploadCategoryId, setLastUploadCategoryId] = useState<string | null>(null);
+  const [showInlineNewShelf, setShowInlineNewShelf] = useState(false);
+  const [inlineNewShelfName, setInlineNewShelfName] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [editingBook, setEditingBook] = useState<BookRecord | null>(null);
   const [detailsBook, setDetailsBook] = useState<BookRecord | null>(null);
@@ -145,6 +153,12 @@ export function LibraryView({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const presetUploadCategoryRef = useRef<string | null | 'unset'>('unset');
+
+  const openFilePicker = (presetCategoryId: string | null | 'unset' = 'unset') => {
+    presetUploadCategoryRef.current = presetCategoryId;
+    fileInputRef.current?.click();
+  };
 
   const changeViewMode = (next: LibraryViewMode) => {
     setViewMode(next);
@@ -193,7 +207,11 @@ export function LibraryView({
     );
   }, [categories, filteredBooks, searchQuery]);
 
-  const handleIngest = async (files: FileList | File[], password?: string) => {
+  const handleIngest = async (
+    files: FileList | File[],
+    password?: string,
+    categoryId: string | null = null,
+  ) => {
     const fileArray = Array.from(files);
     if (fileArray.length === 0) return;
 
@@ -201,18 +219,30 @@ export function LibraryView({
     try {
       for (const file of fileArray) {
         try {
-          const [result] = await onImportFiles([file], password);
+          const [result] = await onImportFiles([file], password, categoryId);
           setPendingPasswordFile(null);
           setPasswordInput('');
           if (result.status === 'duplicate') {
             showNotice('info', 'Already on your shelf — opened your copy.');
             onOpenBook(result.book);
           } else {
-            showNotice('success', `Added “${result.book.title}”.`);
+            const shelfName = categoryId
+              ? categories.find((c) => c.id === categoryId)?.name ?? null
+              : null;
+            showNotice(
+              'success',
+              shelfName
+                ? `Added “${result.book.title}” to ${shelfName}.`
+                : `Added “${result.book.title}”.`,
+            );
           }
         } catch (error) {
           if (error instanceof PdfPasswordRequiredError) {
-            setPendingPasswordFile({ file, incorrect: error.incorrectPassword });
+            setPendingPasswordFile({
+              file,
+              incorrect: error.incorrectPassword,
+              categoryId,
+            });
             return;
           }
           if (error instanceof InvalidPdfError) {
@@ -227,18 +257,61 @@ export function LibraryView({
     }
   };
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files) {
-      void handleIngest(event.target.files);
+  const openUploadShelfModal = (files: File[]) => {
+    setUploadCategoryId(resolveUploadCategoryId(lastUploadCategoryId, categories));
+    setShowInlineNewShelf(false);
+    setInlineNewShelfName('');
+    setPendingUploadFiles(files);
+  };
+
+  const closeUploadShelfModal = () => {
+    setPendingUploadFiles(null);
+    setShowInlineNewShelf(false);
+    setInlineNewShelfName('');
+  };
+
+  const handleConfirmUploadShelf = async () => {
+    const files = pendingUploadFiles;
+    if (!files || files.length === 0) return;
+
+    let targetCategoryId: string | null;
+    if (showInlineNewShelf && inlineNewShelfName.trim()) {
+      const created = await onCreateCategory(inlineNewShelfName.trim());
+      targetCategoryId = created.id;
+    } else {
+      targetCategoryId = resolveUploadCategoryId(uploadCategoryId, categories);
     }
+
+    setLastUploadCategoryId(targetCategoryId);
+    closeUploadShelfModal();
+    void handleIngest(files, undefined, targetCategoryId);
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
     event.target.value = '';
+    const preset = presetUploadCategoryRef.current;
+    presetUploadCategoryRef.current = 'unset';
+    if (files.length === 0) return;
+
+    if (preset !== 'unset') {
+      void handleIngest(files, undefined, preset);
+    } else if (categories.length > 0) {
+      openUploadShelfModal(files);
+    } else {
+      void handleIngest(files, undefined, null);
+    }
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
-    if (event.dataTransfer.files?.length) {
-      void handleIngest(event.dataTransfer.files);
+    const files = event.dataTransfer.files ? Array.from(event.dataTransfer.files) : [];
+    if (files.length === 0) return;
+    if (categories.length > 0) {
+      openUploadShelfModal(files);
+    } else {
+      void handleIngest(files, undefined, null);
     }
   };
 
@@ -320,6 +393,10 @@ export function LibraryView({
         setPasswordInput('');
         return true;
       }
+      if (pendingUploadFiles) {
+        closeUploadShelfModal();
+        return true;
+      }
       if (editingBook) {
         setEditingBook(null);
         return true;
@@ -364,6 +441,7 @@ export function LibraryView({
     };
   }, [
     pendingPasswordFile,
+    pendingUploadFiles,
     editingBook,
     coverEditingBook,
     detailsBook,
@@ -683,7 +761,7 @@ export function LibraryView({
               type="button"
               disabled={isImporting}
               aria-label={isImporting ? 'Adding PDF' : 'Add PDF'}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => openFilePicker('unset')}
               className="ml-0.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] bg-[var(--primary)] px-2.5 py-1.5 text-[13.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] active:bg-[var(--primary-pressed)] disabled:opacity-60 sm:ml-1 sm:min-h-[38px] sm:px-3.5 sm:py-2"
             >
               {isImporting ? (
@@ -762,7 +840,7 @@ export function LibraryView({
               description="Choose a PDF from your device or drop one here to begin reading."
               actionLabel="Add PDF"
               actionIcon={<Plus size={16} aria-hidden="true" />}
-              onAction={() => fileInputRef.current?.click()}
+              onAction={() => openFilePicker('unset')}
             />
           </div>
         ) : filteredBooks.length === 0 && visibleCategories.length === 0 ? (
@@ -811,6 +889,7 @@ export function LibraryView({
                 onMoveDecor={handleMoveDecor}
                 onExportNotes={handleExportBookNotes}
                 onDeleteBook={handleDelete}
+                onAddPdfToCategory={(categoryId) => openFilePicker(categoryId)}
                 onCustomizeCategory={(category) => setCustomizingTarget({ open: true, category })}
                 onDeleteCategory={handleDeleteCategory}
               />
@@ -1197,6 +1276,122 @@ export function LibraryView({
         </div>
       )}
 
+      {/* Add to Shelf Picker Modal (shown when uploading PDFs with custom shelves present) */}
+      {pendingUploadFiles && pendingUploadFiles.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={closeUploadShelfModal}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add to shelf"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmUploadShelf();
+            }}
+            className="w-full max-w-[400px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
+          >
+            <h2 className="font-display text-[length:var(--text-xl)] font-semibold text-[var(--ink)]">
+              Add to shelf
+            </h2>
+            <p className="mt-1 text-[13.5px] text-[var(--ink-muted)]">
+              {pendingUploadFiles.length === 1
+                ? `Choose where to place “${pendingUploadFiles[0].name}”.`
+                : `Choose where to place ${pendingUploadFiles.length} PDF files.`}
+            </p>
+
+            <div className="mt-4 flex max-h-[42dvh] flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {[
+                { id: null as string | null, name: 'General' },
+                ...categories.map((cat) => ({ id: cat.id, name: cat.name })),
+              ].map((option) => {
+                const isSelected = !showInlineNewShelf && uploadCategoryId === option.id;
+                return (
+                  <button
+                    key={option.id ?? 'general'}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setShowInlineNewShelf(false);
+                      setUploadCategoryId(option.id);
+                    }}
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-[7px] border px-3.5 py-2 text-left text-[14px] font-medium transition-colors ${
+                      isSelected
+                        ? 'border-[var(--primary)] bg-[var(--primary-tint)] text-[var(--primary)]'
+                        : 'border-[var(--border)] bg-[var(--canvas)] text-[var(--ink)] hover:border-[var(--border-strong)] hover:bg-[var(--desk)]/60'
+                    }`}
+                  >
+                    <span className="truncate">{option.name}</span>
+                    {isSelected && <CheckCircle size={16} weight="fill" className="shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 border-t border-[var(--border)] pt-3">
+              {!showInlineNewShelf ? (
+                <button
+                  type="button"
+                  onClick={() => setShowInlineNewShelf(true)}
+                  className="inline-flex items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-[13px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  <span>Create new shelf</span>
+                </button>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[12.5px] font-medium text-[var(--ink-secondary)]">
+                    New shelf name
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={inlineNewShelfName}
+                      onChange={(e) => setInlineNewShelfName(e.target.value)}
+                      placeholder="e.g. Architecture, Essays"
+                      className="h-[38px] min-w-0 flex-1 rounded-[7px] border border-[var(--primary)] bg-[var(--canvas)] px-3 text-[14px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowInlineNewShelf(false);
+                        setInlineNewShelfName('');
+                      }}
+                      aria-label="Cancel new shelf"
+                      className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[7px] text-[var(--ink-muted)] hover:bg-[var(--desk)] hover:text-[var(--ink)]"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeUploadShelfModal}
+                className="px-3 py-2 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={showInlineNewShelf && !inlineNewShelfName.trim()}
+                className="rounded-[7px] bg-[var(--primary)] px-4 py-2 text-[14px] font-semibold text-[var(--primary-ink)] hover:bg-[var(--primary-hover)] disabled:opacity-50"
+              >
+                {pendingUploadFiles.length === 1
+                  ? 'Add Book'
+                  : `Add ${pendingUploadFiles.length} Books`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Session-Only Password Prompt for Locked PDFs */}
       {pendingPasswordFile && (
         <div
@@ -1210,7 +1405,11 @@ export function LibraryView({
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
-              void handleIngest([pendingPasswordFile.file], passwordInput);
+              void handleIngest(
+                [pendingPasswordFile.file],
+                passwordInput,
+                pendingPasswordFile.categoryId,
+              );
             }}
             className="w-full max-w-[380px] rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-6 shadow-[var(--shadow-soft)]"
           >
