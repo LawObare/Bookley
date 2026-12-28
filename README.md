@@ -1,10 +1,10 @@
 <div align="center">
   <img src="./src-tauri/icons/128x128.png" alt="Bookley app icon" width="76" height="76" />
   <h1>Bookley</h1>
-  <p><strong>Offline-first personal PDF book reader and customizable 3D library for Linux desktop and Android.</strong></p>
+  <p><strong>Offline-first personal PDF book reader and customizable 3D library for Linux, Windows, and Android.</strong></p>
   <p>Zero accounts. Zero cloud hosting. Zero telemetry. Your books, shelves, and annotations stay strictly on your device.</p>
   <p>
-    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.4)</strong></a>
+    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.5)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="#installation-and-upgrading">Install</a>
     &nbsp;&middot;&nbsp;
@@ -32,6 +32,7 @@
   - [Linux Desktop — AppImage (Recommended)](#linux-desktop--appimage-recommended)
   - [Linux Desktop — Debian / Ubuntu (`.deb`)](#linux-desktop--debian--ubuntu-deb)
   - [Linux Desktop — Flatpak and Snap](#linux-desktop--flatpak-and-snap)
+  - [Windows Desktop (`.exe`)](#windows-desktop-exe)
   - [Android (`.apk`)](#android-apk)
   - [Verifying Downloads](#verifying-downloads)
   - [Running Locally and Building from Source](#running-locally-and-building-from-source)
@@ -65,6 +66,7 @@ Bookley is designed around three principles:
 | Platform | Runtime | Installer / Package |
 | --- | --- | --- |
 | **Linux Desktop** (x86_64) | Tauri v2 (Rust + WebKitGTK 4.1) | `.AppImage` (auto-updates), `.deb`; Flatpak & Snap manifests |
+| **Windows Desktop** (x64) | Tauri v2 (Rust + WebView2) | `.exe` NSIS installer (auto-updates) |
 | **Android** (API 26+) | Capacitor 9 | Signed `.apk` (supports seamless in-place upgrades) |
 | **Local Web** | Vite + React 19 | Browser-hosted via OPFS / IndexedDB |
 
@@ -120,14 +122,15 @@ On phones, shelves wrap automatically into balanced multi-tier wooden bookcases 
 
 Pre-built installables for every release are published on the [GitHub Releases](https://github.com/LawObare/Bookley/releases/latest) page.
 
-### Direct Downloads (v0.1.4)
+### Direct Downloads (v0.1.5)
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| **Linux (x86_64)** | [Bookley_0.1.4_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.AppImage) | Recommended — portable, auto-updates in-app |
-| **Debian / Ubuntu** | [Bookley_0.1.4_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.deb) | System package (install via `apt`) |
-| **Android (8.0+)** | [Bookley_0.1.4_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_android.apk) | Release-signed, upgrades in place |
-| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.4/SHA256SUMS.txt) | SHA-256 verification hashes |
+| **Linux (x86_64)** | [Bookley_0.1.5_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.AppImage) | Recommended — portable, auto-updates in-app |
+| **Debian / Ubuntu** | [Bookley_0.1.5_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.deb) | System package (install via `apt`) |
+| **Windows (x64)** | [Bookley_0.1.5_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_x64-setup.exe) | NSIS installer, auto-updates in-app |
+| **Android (8.0+)** | [Bookley_0.1.5_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_android.apk) | Release-signed, upgrades in place |
+| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.5/SHA256SUMS.txt) | SHA-256 verification hashes |
 
 ### Linux Desktop — AppImage (Recommended)
 
@@ -135,14 +138,14 @@ The AppImage is portable, requires no root access, and includes Bookley's silent
 
 **One-command download and launch:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.AppImage && chmod +x Bookley_0.1.4_amd64.AppImage && ./Bookley_0.1.4_amd64.AppImage
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.AppImage && chmod +x Bookley_0.1.5_amd64.AppImage && ./Bookley_0.1.5_amd64.AppImage
 ```
 
-**Or via browser:** Download [Bookley_0.1.4_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
+**Or via browser:** Download [Bookley_0.1.5_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
 
 > **Note for Ubuntu 24.04+ / systems without FUSE 2:** If the AppImage complains about `libfuse.so.2`, install `libfuse2t64` (`sudo apt install libfuse2t64`) or run it directly with:
 > ```bash
-> ./Bookley_0.1.4_amd64.AppImage --appimage-extract-and-run
+> ./Bookley_0.1.5_amd64.AppImage --appimage-extract-and-run
 > ```
 
 Future updates are checked quietly on launch and via **Check for updates** in the Library footer.
@@ -151,10 +154,10 @@ Future updates are checked quietly on launch and via **Check for updates** in th
 
 **One-command download and install:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.deb && sudo apt install ./Bookley_0.1.4_amd64.deb
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.deb && sudo apt install ./Bookley_0.1.5_amd64.deb
 ```
 
-**Or via browser:** Download [Bookley_0.1.4_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.deb), then run `sudo apt install ./Bookley_0.1.4_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
+**Or via browser:** Download [Bookley_0.1.5_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_amd64.deb), then run `sudo apt install ./Bookley_0.1.5_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
 
 To upgrade later, `.deb` installs support signed in-app auto-updates via **Update & Restart** (prompting for your system password via `pkexec`), with direct **Download .deb** and **Copy apt command** fallbacks if authentication is canceled or unavailable. Your library and annotations are preserved in your user data directory.
 
@@ -162,9 +165,15 @@ To upgrade later, `.deb` installs support signed in-app auto-updates via **Updat
 
 Packaging definitions are included in this repository under [`packaging/flatpak/`](./packaging/flatpak/) (targeting `org.gnome.Platform` 48) and [`snap/snapcraft.yaml`](./snap/snapcraft.yaml) (`core24`, strict confinement). See [docs/06-native-packaging.md](./docs/06-native-packaging.md) for local build and validation commands (`appstreamcli validate --pedantic`).
 
+### Windows Desktop (`.exe`)
+
+1. Download [Bookley_0.1.5_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_x64-setup.exe) (Windows 10/11, 64-bit) and run it to install per-user (no administrator password required).
+2. Because this release installer is not yet Authenticode code-signed, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info -> Run anyway** to continue.
+3. Future updates are checked quietly on launch and via **Check for updates** in the Library footer, using signed manifests in `latest.json` (`windows-x86_64-nsis` / `windows-x86_64`). Your books and annotations stay in `%APPDATA%\app.bookley.reader\`.
+
 ### Android (`.apk`)
 
-1. Tap [Bookley_0.1.4_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
+1. Tap [Bookley_0.1.5_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
 2. Open the downloaded file from notifications or your Files app. If prompted, allow your browser or file manager to install unknown apps, then tap **Install**.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
@@ -172,10 +181,10 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Verifying Downloads
 
-Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.4/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, and `.apk` assets. Run this in the same directory as your downloaded installer:
+Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.5/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, `.exe`, and `.apk` assets. Run this in the same directory as your downloaded installer:
 
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.4/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.5/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 ### Running Locally and Building from Source
@@ -284,7 +293,7 @@ Bookley selects the fastest reliable local binary PDF driver per platform while 
 
 | Platform | Driver | PDF Location |
 | --- | --- | --- |
-| Linux Desktop (Tauri v2) | `TauriFsStorageDriver` | `AppData/books/<bookId>.pdf` |
+| Linux & Windows Desktop (Tauri v2) | `TauriFsStorageDriver` | `AppData/books/<bookId>.pdf` |
 | Android (Capacitor 9) | `CapacitorFsStorageDriver` | `Directory.Data/books/<bookId>.pdf` (chunked `1.5 MiB` writes + `convertFileSrc` streaming) |
 | Browser | `OpfsStorageDriver` | Origin Private File System (`books/<bookId>.pdf`) |
 | Fallback | `IdbStorageDriver` | IndexedDB (`db.bookFiles`) |
