@@ -58,6 +58,12 @@ describe('isAllowedReleaseUrl', () => {
     expect(
       isAllowedReleaseUrl('https://github.com/LawObare/Bookley/releases/tag/v0.1.4\n'),
     ).toBe(false);
+    expect(
+      isAllowedReleaseUrl('https://github.com/LawObare/Bookley/releases/tag/v0.1.4&calc'),
+    ).toBe(false);
+    expect(
+      isAllowedReleaseUrl('https://github.com/LawObare/Bookley/releases/tag/%COMSPEC%'),
+    ).toBe(false);
     expect(isAllowedReleaseUrl(null)).toBe(false);
   });
 });
@@ -152,6 +158,12 @@ describe('buildDesktopFallbackUrl & buildDebInstallCommand', () => {
     );
     expect(buildDesktopFallbackUrl('0.1.4', 'appimage')).toBe(
       'https://github.com/LawObare/Bookley/releases/download/v0.1.4/Bookley_0.1.4_amd64.AppImage',
+    );
+    expect(buildDesktopFallbackUrl('v0.1.5', 'nsis')).toBe(
+      'https://github.com/LawObare/Bookley/releases/download/v0.1.5/Bookley_0.1.5_x64-setup.exe',
+    );
+    expect(buildDesktopFallbackUrl('0.1.5', 'msi')).toBe(
+      'https://github.com/LawObare/Bookley/releases/tag/v0.1.5',
     );
     expect(buildDesktopFallbackUrl('0.1.4', 'flatpak')).toBe(
       'https://github.com/LawObare/Bookley/releases/tag/v0.1.4',
