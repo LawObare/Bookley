@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { GrabfoldBook, type GrabfoldBookHandle, type PageRef } from 'grabfold/react';
 import { createPageTurnSound, type PageTurnSound } from 'grabfold/sound';
 import { defaultPageTurnTakes } from 'grabfold/sounds';
@@ -147,7 +148,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [outline, setOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(1);
-  const [isPageTurning, setIsPageTurning] = useState(false);
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const isPageTurningRef = useRef(false);
   const [activeTool, setActiveTool] = useState<ReaderTool>('read');
   const [markupSubtool, setMarkupSubtool] = useState<MarkupSubtool>('strike');
   const [activeInkColor, setActiveInkColor] = useState<string>(FOUNTAIN_INKS[0].color);
@@ -256,6 +259,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
 
   const findActivePageElement = useCallback((stage: HTMLElement | null): Element | null => {
     if (!stage) return mobilePageTransformRef.current;
+    const surface = stage.querySelector('[data-zoom-surface="true"]');
+    if (surface && surface.getBoundingClientRect().width > 10) return surface;
     const exact = stage.querySelector(`[data-page-canvas="${currentPageRef.current}"]`);
     if (exact && exact.getBoundingClientRect().width > 10) return exact;
     const first = stage.querySelector('[data-page-canvas]');
@@ -266,6 +271,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     width: 1000,
     height: 640,
   });
+  const stageSizeRef = useRef(stageSize);
+  stageSizeRef.current = stageSize;
 
   const pageCacheRef = useRef<LruCache<number, pdfjsLib.PDFPageProxy>>(
     new LruCache<number, pdfjsLib.PDFPageProxy>(8),
@@ -388,11 +395,11 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   }, []);
 
   const handleTurnStart = useCallback(() => {
-    setIsPageTurning(true);
+    isPageTurningRef.current = true;
     if (turnGuardTimerRef.current !== null) clearTimeout(turnGuardTimerRef.current);
     turnGuardTimerRef.current = setTimeout(() => {
       turnGuardTimerRef.current = null;
-      setIsPageTurning(false);
+      isPageTurningRef.current = false;
     }, 900);
   }, []);
 
@@ -401,7 +408,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       clearTimeout(turnGuardTimerRef.current);
       turnGuardTimerRef.current = null;
     }
-    setIsPageTurning(false);
+    isPageTurningRef.current = false;
   }, []);
 
   // Observe reader stage size while ignoring Android soft-keyboard height shrinks
@@ -512,7 +519,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           .catch(() => {});
       }
     }
-    if (isPageTurning || zoom > 1 || stageSize.width < 10 || stageSize.height < 10) return;
+    if (zoom > 1 || stageSize.width < 10 || stageSize.height < 10) return;
 
     let cancelled = false;
     const targetW = isMobile
@@ -523,6 +530,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       : Math.max(240, stageSize.height);
 
     const timer = setTimeout(() => {
+      if (isPageTurningRef.current) return;
       void (async () => {
         // Prioritize next page first, then previous, then outer spread neighbors
         const ordered = [...neighbors].sort((a, b) => {
@@ -532,7 +540,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           return Math.abs(a - currentPage) - Math.abs(b - currentPage);
         });
         for (const p of ordered) {
-          if (cancelled) return;
+          if (cancelled || isPageTurningRef.current) return;
           await preRenderPageToBitmapCache(pdfDoc, book.id, p, targetW, targetH, isMobile);
         }
       })();
@@ -549,7 +557,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     currentPage,
     pageCount,
     isMobile,
-    isPageTurning,
     zoom,
     stageSize.width,
     stageSize.height,
@@ -713,6 +720,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     } | null = null;
 
     let justPinchedUntil = 0;
+    let waitingForAllFingersUp = false;
 
     const isControlTarget = (target: EventTarget | null) =>
       target instanceof Element &&
@@ -839,6 +847,8 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
             wrap.style.transform = `translate3d(${pinch.tx}px, ${pinch.ty}px, 0) scale(${pinch.liveRatio})`;
           }
         }
+      } else if (waitingForAllFingersUp) {
+        e.preventDefault();
       }
     };
 
@@ -846,7 +856,15 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       if (pinch && e.touches.length < 2) {
         const activePinch = pinch;
         pinch = null;
+        if (e.touches.length > 0) {
+          waitingForAllFingersUp = true;
+        }
         finishPinch(activePinch);
+        return;
+      }
+
+      if (waitingForAllFingersUp && e.touches.length === 0) {
+        waitingForAllFingersUp = false;
         return;
       }
 
@@ -909,6 +927,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         pinch = null;
         finishPinch(activePinch);
       }
+      waitingForAllFingersUp = false;
       tap = null;
     };
 
@@ -1552,8 +1571,9 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         const key = `${pdfPage}-${theme}-${darkPaperMode}-${effectiveLayout}`;
         const cached = textureCacheRef.current.get(key);
         if (cached) return cached;
-        const estW = effectiveLayout === 'spread' ? stageSize.width / 2 : stageSize.width;
-        const estH = stageSize.height;
+        const curSize = stageSizeRef.current;
+        const estW = effectiveLayout === 'spread' ? curSize.width / 2 : curSize.width;
+        const estH = curSize.height;
         const canvas = await renderPdfPageToCanvas(
           pdfDoc,
           pdfPage,
@@ -1572,8 +1592,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
     effectiveLayout,
     theme,
     darkPaperMode,
-    stageSize.width,
-    stageSize.height,
     darkFilter,
     isMobile,
   ]);
@@ -1597,7 +1615,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           darkPaperMode={darkPaperMode}
           isCompact={isMobile}
           disableTextSelection={isMobile && (activeTool === 'highlight' || activeTool === 'markup')}
-          deferDetailRender={isPageTurning}
           isBookmarked={isBookmarked}
           annotations={pageAnnotations}
           activeTool={activeTool}
@@ -1631,7 +1648,6 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       handleDeleteAnnotation,
       handleApplyPageAnnotations,
       isMobile,
-      isPageTurning,
     ],
   );
 
@@ -1699,6 +1715,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
   );
   const zoomedMaxHeight = Math.max(240, stageSize.height - 16);
   const progressPct = pageCount > 1 ? ((visiblePages[0] - 1) / (pageCount - 1)) * 100 : 100;
+  const sidebarTransition =
+    reduceMotion || isResizingSidebar
+      ? { duration: 0 }
+      : ({ duration: 0.24, ease: [0.22, 1, 0.36, 1] } as const);
 
   return (
     <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[var(--desk)] text-[var(--ink)]">
@@ -1941,40 +1961,64 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         />
       )}
 
-      {isMobile && mobileSheetTab && (
-        <ReaderMobileSheet
-          outline={outline}
-          bookmarks={bookmarks}
-          annotations={annotations}
-          currentPage={visiblePages[0]}
-          initialTab={mobileSheetTab}
-          onJumpToPage={(pageNumber) => {
-            handleScrub(pageNumber);
-            setMobileSheetTab(null);
-          }}
-          onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
-          onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
-          onDeleteAnnotation={(id) => void db.annotations.delete(id)}
-          onExportNotes={() => void handleExportNotes()}
-          onClose={() => setMobileSheetTab(null)}
-        />
-      )}
+      <AnimatePresence>
+        {isMobile && mobileSheetTab && (
+          <ReaderMobileSheet
+            key="mobile-sheet"
+            outline={outline}
+            bookmarks={bookmarks}
+            annotations={annotations}
+            currentPage={visiblePages[0]}
+            initialTab={mobileSheetTab}
+            onJumpToPage={(pageNumber) => {
+              handleScrub(pageNumber);
+              setMobileSheetTab(null);
+            }}
+            onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
+            onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
+            onDeleteAnnotation={(id) => void db.annotations.delete(id)}
+            onExportNotes={() => void handleExportNotes()}
+            onClose={() => setMobileSheetTab(null)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Docked 3-Column Desktop Workspace: Contents | Book Stage | Notes & Bookmarks */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {!isMobile && showContents && (
-          <ContentsPanel
-            outline={outline}
-            currentPage={visiblePages[0]}
-            width={effectiveContentsWidth}
-            minWidth={CONTENTS_MIN_WIDTH}
-            maxWidth={CONTENTS_MAX_WIDTH}
-            onResize={handleResizeContents}
-            onResetWidth={handleResetContentsWidth}
-            onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
-            onClose={handleToggleContents}
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {!isMobile && showContents && (
+            <motion.div
+              key="contents-sidebar"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: effectiveContentsWidth, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={sidebarTransition}
+              className="h-full shrink-0 overflow-hidden"
+            >
+              <motion.div
+                initial={{ x: -16 }}
+                animate={{ x: 0 }}
+                exit={{ x: -16 }}
+                transition={sidebarTransition}
+                style={{ width: effectiveContentsWidth }}
+                className="h-full"
+              >
+                <ContentsPanel
+                  outline={outline}
+                  currentPage={visiblePages[0]}
+                  width={effectiveContentsWidth}
+                  minWidth={CONTENTS_MIN_WIDTH}
+                  maxWidth={CONTENTS_MAX_WIDTH}
+                  onResize={handleResizeContents}
+                  onResetWidth={handleResetContentsWidth}
+                  onResizeStateChange={setIsResizingSidebar}
+                  onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
+                  onClose={handleToggleContents}
+                />
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Compact floating navigation & reset pill while zoomed in (desktop only; mobile uses header) */}
@@ -2016,6 +2060,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           {/* Main Open-Book Stage (minimal desk margin for max reading area) */}
           <main
         ref={stageRef}
+        style={{ overflowAnchor: 'none' }}
         className={
           isMobile
             ? `relative flex flex-1 ${
@@ -2060,6 +2105,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
         }}
         onPointerMove={(e) => {
           if (isMobile) return;
+          if (e.buttons === 0) {
+            panStateRef.current = null;
+            return;
+          }
           const pan = panStateRef.current;
           const el = stageRef.current;
           if (!pan || !el || pan.pointerId !== e.pointerId) return;
@@ -2156,6 +2205,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <div className="relative flex h-full w-full items-center justify-center">
             <div
               ref={mobilePageTransformRef}
+              data-zoom-surface="true"
               style={{ width: mobileMaxWidth, height: mobileMaxHeight }}
               className="relative flex items-center justify-center"
             >
@@ -2200,6 +2250,7 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           <div className="inline-flex min-h-full min-w-full px-3 pt-[calc(64px+env(safe-area-inset-top,0px))] pb-[calc(124px+env(safe-area-inset-bottom,0px))]">
             <div
               ref={mobilePageTransformRef}
+              data-zoom-surface="true"
               className="relative m-auto flex rounded-[4px] shadow-[0_14px_34px_rgba(35,26,29,0.18),0_2px_6px_rgba(35,26,29,0.08)]"
             >
               <PdfPageCanvas
@@ -2243,7 +2294,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
               </button>
             )}
 
-            <div className="flex h-full w-full max-w-[1260px] items-center justify-center lg:px-10">
+            <div
+              data-zoom-surface="true"
+              className="flex h-full w-full max-w-[1260px] items-center justify-center lg:px-10"
+            >
               <GrabfoldBook
                 key={`${book.id}-${effectiveLayout}-${pageTurnMode}`}
                 ref={bookHandleRef}
@@ -2290,7 +2344,10 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
           </div>
         ) : (
           /* Zoomed Pan Mode (zoom-locks-drag so panning illustrations never flips pages) */
-          <div className="relative m-auto flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]">
+          <div
+            data-zoom-surface="true"
+            className="relative m-auto flex rounded-[4px] shadow-[0_22px_48px_rgba(35,26,29,0.22),0_2px_8px_rgba(35,26,29,0.08)]"
+          >
             {visiblePages.map((pNum, index) => {
               const side = isSpreadRendered ? (index === 0 ? 'left' : 'right') : 'single';
               const pageBookmarked = bookmarks.some((bm) => bm.pageNumber === pNum);
@@ -2400,25 +2457,46 @@ export function ReaderView({ book, theme, onSetTheme, onClose }: ReaderViewProps
       </footer>
         </div>
 
-        {!isMobile && showNotes && (
-          <NotesBookmarksPanel
-            outline={outline}
-            bookmarks={bookmarks}
-            annotations={annotations}
-            currentPage={visiblePages[0]}
-            width={effectiveNotesWidth}
-            minWidth={NOTES_MIN_WIDTH}
-            maxWidth={NOTES_MAX_WIDTH}
-            onResize={handleResizeNotes}
-            onResetWidth={handleResetNotesWidth}
-            onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
-            onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
-            onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
-            onDeleteAnnotation={(id) => void db.annotations.delete(id)}
-            onExportNotes={() => void handleExportNotes()}
-            onClose={handleToggleNotes}
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {!isMobile && showNotes && (
+            <motion.div
+              key="notes-sidebar"
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: effectiveNotesWidth, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={sidebarTransition}
+              className="h-full shrink-0 overflow-hidden"
+            >
+              <motion.div
+                initial={{ x: 16 }}
+                animate={{ x: 0 }}
+                exit={{ x: 16 }}
+                transition={sidebarTransition}
+                style={{ width: effectiveNotesWidth }}
+                className="h-full"
+              >
+                <NotesBookmarksPanel
+                  outline={outline}
+                  bookmarks={bookmarks}
+                  annotations={annotations}
+                  currentPage={visiblePages[0]}
+                  width={effectiveNotesWidth}
+                  minWidth={NOTES_MIN_WIDTH}
+                  maxWidth={NOTES_MAX_WIDTH}
+                  onResize={handleResizeNotes}
+                  onResetWidth={handleResetNotesWidth}
+                  onResizeStateChange={setIsResizingSidebar}
+                  onJumpToPage={(pageNumber) => handleScrub(pageNumber)}
+                  onRenameBookmark={(id, label) => void handleRenameBookmark(id, label)}
+                  onDeleteBookmark={(id) => void handleDeleteBookmark(id)}
+                  onDeleteAnnotation={(id) => void db.annotations.delete(id)}
+                  onExportNotes={() => void handleExportNotes()}
+                  onClose={handleToggleNotes}
+                />
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {activeTool === 'read' &&
