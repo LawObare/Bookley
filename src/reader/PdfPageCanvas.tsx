@@ -101,7 +101,7 @@ export function PdfPageCanvas({
   isCompact = false,
   isBookmarked = false,
   disableTextSelection = false,
-  deferDetailRender = false,
+  deferDetailRender: _deferDetailRender = false,
   annotations = [],
   activeTool = 'read',
   markupSubtool = 'strike',
@@ -123,27 +123,46 @@ export function PdfPageCanvas({
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isRendering, setIsRendering] = useState(true);
   const renderedPageRef = useRef<number | null>(null);
+  const lastRenderedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!fillContainer) return;
     const el = wrapperRef.current;
     if (!el) return;
-    const measure = () => {
+    let resizeTimer: number | null = null;
+    const apply = (width: number, height: number) => {
+      setContainerSize((prev) =>
+        prev &&
+        Math.abs(prev.width - width) < 1 &&
+        Math.abs(prev.height - height) < 1
+          ? prev
+          : { width, height },
+      );
+    };
+    const measure = (immediate: boolean) => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 10 && rect.height > 10) {
-        setContainerSize((prev) =>
-          prev &&
-          Math.abs(prev.width - rect.width) < 1 &&
-          Math.abs(prev.height - rect.height) < 1
-            ? prev
-            : { width: rect.width, height: rect.height },
-        );
+      if (rect.width <= 10 || rect.height <= 10) return;
+      if (immediate) {
+        if (resizeTimer !== null) {
+          window.clearTimeout(resizeTimer);
+          resizeTimer = null;
+        }
+        apply(rect.width, rect.height);
+      } else {
+        if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          resizeTimer = null;
+          apply(rect.width, rect.height);
+        }, 140);
       }
     };
-    measure();
-    const ro = new ResizeObserver(measure);
+    measure(true);
+    const ro = new ResizeObserver(() => measure(false));
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      ro.disconnect();
+    };
   }, [fillContainer]);
 
   const targetW = fillContainer ? containerSize?.width ?? 0 : maxWidth;
@@ -167,9 +186,10 @@ export function PdfPageCanvas({
 
   useEffect(() => {
     if (targetW < 10 || targetH < 10) return;
-    // Wait until fast flip animation lands before building hi-DPI canvas and textLayer DOM
-    if (deferDetailRender && renderedPageRef.current === pageNumber) return;
+    const nextKey = `${bookId}:${pageNumber}:${Math.round(targetW)}x${Math.round(targetH)}:${zoom}:${isCompact}`;
+    if (lastRenderedKeyRef.current === nextKey) return;
     let cancelled = false;
+    let completed = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
     let textLayerInstance: pdfjsLib.TextLayer | null = null;
     const selectionAbort = new AbortController();
@@ -236,6 +256,8 @@ export function PdfPageCanvas({
         }
         snapshotCanvasToCache(makePageBitmapKey(bookId, pageNumber), scratchCanvas);
         renderedPageRef.current = pageNumber;
+        lastRenderedKeyRef.current = nextKey;
+        completed = true;
 
         // Mount selectable text layer over the crisp canvas
         const container = textLayerRef.current;
@@ -287,6 +309,9 @@ export function PdfPageCanvas({
 
     return () => {
       cancelled = true;
+      if (!completed && lastRenderedKeyRef.current === nextKey) {
+        lastRenderedKeyRef.current = null;
+      }
       selectionAbort.abort();
       textLayerRef.current?.classList.remove('selecting');
       try {
@@ -300,7 +325,7 @@ export function PdfPageCanvas({
         // Ignore cancellation race
       }
     };
-  }, [doc, bookId, pageNumber, targetW, targetH, fillContainer, zoom, isCompact, deferDetailRender]);
+  }, [doc, bookId, pageNumber, targetW, targetH, fillContainer, zoom, isCompact]);
 
   const filter = getDarkPaperFilter(isDark, darkPaperMode);
   const backdropColor = getPaperBackdropColor(isDark, darkPaperMode);
