@@ -69,6 +69,7 @@ const VIEW_MODE_KEY = 'bookley-library-view';
 interface LibraryViewProps {
   books: BookRecord[];
   categories: ShelfCategoryRecord[];
+  isLoading?: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenBook: (book: BookRecord) => void;
@@ -100,6 +101,7 @@ interface LibraryViewProps {
 export function LibraryView({
   books,
   categories,
+  isLoading = false,
   theme,
   onToggleTheme,
   onOpenBook,
@@ -900,7 +902,9 @@ export function LibraryView({
 
       {/* Main Content */}
       <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-col px-4 py-7 md:px-8 md:py-8">
-        {books.length === 0 ? (
+        {isLoading ? (
+          <div className="flex-1" aria-busy="true" />
+        ) : books.length === 0 ? (
           <div className="flex flex-1 items-center justify-center">
             <EmptyState
               illustration={emptyLibrarySvg}
