@@ -3,6 +3,21 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-28
+
+Windows x64 NSIS installer builds with signed in-app auto-updates, unified multi-OS updater manifests, and tightened release URL validation.
+
+### Added
+- **Windows x64 NSIS Installer**: Added `src-tauri/tauri.windows.conf.json` (`targets: ["nsis"]`) and a `build-windows` (`windows-latest`) GitHub Actions job building `Bookley_<ver>_x64-setup.exe` and its `.sig` updater signature on every tagged release.
+- **Unified Multi-OS Updater Manifest**: Moved `latest.json` assembly into the `release` job so a single manifest covers Linux (`linux-x86_64-appimage`, `linux-x86_64-deb`, `linux-x86_64`) and Windows (`windows-x86_64-nsis`, `windows-x86_64`), and included `Bookley_*.exe` in `SHA256SUMS.txt`.
+- **Windows Updater Detection & Fallback**: Extended `desktop_install_kind()`, `DesktopInstallKind`, and `useAppUpdater.ts` to recognize `nsis` and `msi` bundles, added direct NSIS fallback URL building with a **Download installer** label in `LibraryView.tsx`, and added unit tests covering Windows fallbacks and shell metacharacter rejection.
+
+### Security
+- **Hardened Release URL Allowlist**: Tightened `open_release_url()` in `src-tauri/src/lib.rs` and `isAllowedReleaseUrl()` in `src/hooks/updaterUtils.ts` to allow only safe ASCII URL characters under `https://github.com/LawObare/Bookley/releases/`, preventing Windows `cmd` shell metacharacters.
+
+### Changed
+- **Documentation**: Added Windows x64 installer instructions (including the unsigned SmartScreen note) and `v0.1.5` direct download links to `README.md`, and updated `SECURITY.md` and `docs/06-native-packaging.md`.
+
 ## [0.1.4] - 2026-12-28
 
 Cross-platform in-app update support for Android and Linux `.deb` installs, multi-bundle updater signing in CI, and single-source-of-truth app versioning.
