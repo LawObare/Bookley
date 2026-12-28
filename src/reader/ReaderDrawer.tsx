@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   BookmarkSimple,
   CaretDown,
@@ -37,6 +38,7 @@ interface ContentsPanelProps {
   maxWidth: number;
   onResize: (nextWidth: number) => void;
   onResetWidth: () => void;
+  onResizeStateChange?: (resizing: boolean) => void;
   onJumpToPage: (pageNumber: number) => void;
   onClose?: () => void;
 }
@@ -51,6 +53,7 @@ interface NotesBookmarksPanelProps {
   maxWidth: number;
   onResize: (nextWidth: number) => void;
   onResetWidth: () => void;
+  onResizeStateChange?: (resizing: boolean) => void;
   initialTab?: ReaderNotesTab;
   onJumpToPage: (pageNumber: number) => void;
   onRenameBookmark: (id: string, label: string) => void;
@@ -68,6 +71,7 @@ function SidebarResizeHandle({
   maxWidth,
   onResize,
   onReset,
+  onResizeStateChange,
 }: {
   side: 'left' | 'right';
   label: string;
@@ -76,6 +80,7 @@ function SidebarResizeHandle({
   maxWidth: number;
   onResize: (nextWidth: number) => void;
   onReset: () => void;
+  onResizeStateChange?: (resizing: boolean) => void;
 }) {
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
@@ -87,6 +92,7 @@ function SidebarResizeHandle({
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: width };
     setIsDragging(true);
+    onResizeStateChange?.(true);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -106,6 +112,7 @@ function SidebarResizeHandle({
     }
     dragRef.current = null;
     setIsDragging(false);
+    onResizeStateChange?.(false);
   };
 
   return (
@@ -406,6 +413,7 @@ export function ContentsPanel({
   maxWidth,
   onResize,
   onResetWidth,
+  onResizeStateChange,
   onJumpToPage,
   onClose,
 }: ContentsPanelProps) {
@@ -443,6 +451,7 @@ export function ContentsPanel({
         maxWidth={maxWidth}
         onResize={onResize}
         onReset={onResetWidth}
+        onResizeStateChange={onResizeStateChange}
       />
     </aside>
   );
@@ -959,6 +968,7 @@ export function NotesBookmarksPanel({
   maxWidth,
   onResize,
   onResetWidth,
+  onResizeStateChange,
   initialTab = 'notes',
   onJumpToPage,
   onRenameBookmark,
@@ -990,6 +1000,7 @@ export function NotesBookmarksPanel({
         maxWidth={maxWidth}
         onResize={onResize}
         onReset={onResetWidth}
+        onResizeStateChange={onResizeStateChange}
       />
       <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[var(--border)] px-4">
         <div role="tablist" aria-label="Notes and bookmarks tabs" className="flex items-center gap-4">
@@ -1082,10 +1093,15 @@ export function ReaderMobileSheet({
   onClose,
 }: ReaderMobileSheetProps) {
   const [activeTab, setActiveTab] = useState<ReaderMobileSheetTab>(initialTab);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  const sheetTransition = reduceMotion
+    ? { duration: 0 }
+    : ({ duration: 0.24, ease: [0.22, 1, 0.36, 1] } as const);
 
   const tabClass = (active: boolean) =>
     `border-b-2 pb-2.5 text-[13.5px] font-medium transition-colors ${
@@ -1096,15 +1112,23 @@ export function ReaderMobileSheet({
 
   return (
     <>
-      <div
+      <motion.div
         aria-hidden="true"
         onClick={onClose}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={sheetTransition}
         className="fixed inset-0 z-30 bg-black/25 md:hidden"
       />
 
-      <aside
+      <motion.aside
         role="dialog"
         aria-label="Contents, notes and bookmarks"
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={sheetTransition}
         className="fixed inset-x-0 bottom-0 z-40 flex h-[66dvh] flex-col rounded-t-[14px] border-t border-[var(--border)] bg-[var(--paper)] shadow-[0_-10px_30px_rgba(0,0,0,0.18)] md:hidden"
       >
         <div className="flex justify-center pt-2">
@@ -1189,7 +1213,7 @@ export function ReaderMobileSheet({
             <span>Export JSON</span>
           </button>
         </div>
-      </aside>
+      </motion.aside>
     </>
   );
 }
