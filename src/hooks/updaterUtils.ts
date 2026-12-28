@@ -4,7 +4,14 @@ export const RELEASES_URL_PREFIX = 'https://github.com/LawObare/Bookley/releases
 export const RELEASES_LATEST_PAGE_URL =
   'https://github.com/LawObare/Bookley/releases/latest';
 
-export type DesktopInstallKind = 'appimage' | 'deb' | 'flatpak' | 'snap' | 'other';
+export type DesktopInstallKind =
+  | 'appimage'
+  | 'deb'
+  | 'nsis'
+  | 'msi'
+  | 'flatpak'
+  | 'snap'
+  | 'other';
 export type UpdaterMode = 'tauri' | 'android' | 'none';
 
 export interface AndroidReleaseUpdate {
@@ -34,7 +41,7 @@ export function isAllowedReleaseUrl(url: unknown): url is string {
   return (
     typeof url === 'string' &&
     url.startsWith(RELEASES_URL_PREFIX) &&
-    !/[\s\u0000-\u001f]/.test(url)
+    /^https:\/\/github\.com\/LawObare\/Bookley\/releases\/[A-Za-z0-9:/._~-]+$/.test(url)
   );
 }
 
@@ -85,6 +92,9 @@ export function buildDesktopFallbackUrl(
   }
   if (installKind === 'appimage') {
     return `${RELEASES_URL_PREFIX}download/v${clean}/Bookley_${clean}_amd64.AppImage`;
+  }
+  if (installKind === 'nsis') {
+    return `${RELEASES_URL_PREFIX}download/v${clean}/Bookley_${clean}_x64-setup.exe`;
   }
   return `${RELEASES_URL_PREFIX}tag/v${clean}`;
 }

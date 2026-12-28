@@ -1,4 +1,4 @@
-# 06 — Native Packaging (Ubuntu Desktop & Android)
+# 06 — Native Packaging (Linux, Windows & Android)
 
 Bookley ships offline-first with **zero hosting required**. All fonts, icons, illustrations, bookshelf props, and PDF.js workers are bundled locally inside `dist/`.
 
@@ -60,9 +60,31 @@ Desktop builds embed `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-proces
 `https://github.com/LawObare/Bookley/releases/latest/download/latest.json`
 
 - Signing keypair is stored locally outside the repo at `~/.config/bookley/tauri-updater.key` (private, `chmod 600`) and `~/.config/bookley/tauri-updater.env`, with the public key embedded in `src-tauri/tauri.conf.json`. Back up the private key and password offline.
-- GitHub Actions uses `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets to emit both `.AppImage.sig` and `.deb.sig` alongside `latest.json` on every tagged release.
-- `latest.json` populates `linux-x86_64-appimage`, `linux-x86_64-deb`, and `linux-x86_64` (kept for backwards compatibility with `v0.1.1`–`v0.1.3` AppImage clients).
-- Desktop builds check silently on launch (AppImage and `.deb` support signed **Update & Restart**, with Flatpak/Snap only checking manually via the footer), and Capacitor Android performs a read-only GitHub Releases API check (`https://api.github.com/repos/LawObare/Bookley/releases/latest`) with a **Download APK** banner. Both expose **Check for updates** in the Library footer.
+- GitHub Actions uses `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets to emit `.AppImage.sig`, `.deb.sig`, and `_x64-setup.exe.sig` and assemble a unified `latest.json` in the `release` job on every tagged release.
+- `latest.json` populates `linux-x86_64-appimage`, `linux-x86_64-deb`, `linux-x86_64` (kept for backwards compatibility with `v0.1.1`–`v0.1.3` AppImage clients), `windows-x86_64-nsis`, and `windows-x86_64`.
+- Desktop builds check silently on launch (AppImage, `.deb`, NSIS, and MSI support signed **Update & Restart**, with Flatpak/Snap only checking manually via the footer), and Capacitor Android performs a read-only GitHub Releases API check (`https://api.github.com/repos/LawObare/Bookley/releases/latest`) with a **Download APK** banner. Both expose **Check for updates** in the Library footer.
+
+---
+
+## Windows Desktop (Tauri v2)
+
+Tauri v2 merges [`src-tauri/tauri.windows.conf.json`](../src-tauri/tauri.windows.conf.json) automatically on Windows to build an NSIS installer (`targets: ["nsis"]`) without modifying the Linux targets in `src-tauri/tauri.conf.json`.
+
+### Prerequisites (Local Windows Build)
+- Node.js `24+`
+- Rust & Cargo (MSVC toolchain) and Visual Studio Build Tools (C++ workload)
+- WebView2 (pre-installed on Windows 10/11)
+
+### Build NSIS Installer
+```powershell
+npm run tauri:build -- --bundles nsis
+```
+
+Output: `src-tauri/target/release/bundle/nsis/Bookley_<version>_x64-setup.exe` (and `.sig` when Tauri updater signing environment variables are set).
+
+- PDFs are stored locally under `%APPDATA%/app.bookley.reader/books/<bookId>.pdf` via `TauriFsStorageDriver`.
+- Unsigned Windows installers trigger a one-time Microsoft Defender SmartScreen prompt on first launch (**More info -> Run anyway**).
+- Signed in-app updates read `windows-x86_64-nsis` / `windows-x86_64` from `latest.json`.
 
 ### Flatpak / Flathub
 Packaging assets live under `packaging/flatpak/`:
@@ -136,7 +158,7 @@ node scripts/prepare-android.mjs
 Output: `android/app/build/outputs/apk/release/app-release.apk` (R8-minified and signed with the persistent release key at `~/.config/bookley/bookley-release.keystore`). Never commit `.keystore` or `keystore.env` files — keep an offline backup so future versions can upgrade in place without uninstalling.
 
 ### Versioned GitHub Releases
-Publishing a tagged release (`v0.2.0`, `v0.2.1`, etc.) triggers [.github/workflows/release.yml](../.github/workflows/release.yml), which builds Linux `.AppImage`/`.deb` (plus `.AppImage.sig`, `.deb.sig`, and `latest.json`) and signed Android `.apk`, computes `SHA256SUMS.txt`, and publishes them on GitHub Releases:
+Publishing a tagged release (`v0.2.0`, `v0.2.1`, etc.) triggers [.github/workflows/release.yml](../.github/workflows/release.yml), which builds Linux `.AppImage`/`.deb` (plus `.AppImage.sig` and `.deb.sig`), Windows NSIS `.exe` (plus `.exe.sig`), and signed Android `.apk`, assembles the unified `latest.json`, computes `SHA256SUMS.txt`, and publishes them on GitHub Releases:
 
 1. Create a release branch from `main`, bump `version` in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `snap/snapcraft.yaml`, and `packaging/flatpak/app.bookley.reader.metainfo.xml`, and add notes to `CHANGELOG.md` (`LicensesModal.tsx` and the updater read `__APP_VERSION__` from `package.json` automatically).
 2. Open a pull request against `main`, get it approved, and squash-merge it (because `main` is protected by the `Protect main branch` ruleset).
