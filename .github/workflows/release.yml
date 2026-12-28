@@ -57,10 +57,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build
-      - name: Stage versioned Linux assets and updater manifest
+      - name: Stage versioned Linux assets and updater signatures
         env:
           RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-          REPO: ${{ github.repository }}
         run: |
           VER="${RAW_TAG#v}"
           mkdir -p release-assets
@@ -74,43 +73,50 @@ jobs:
           if [ -n "$DEB_SIG_SRC" ]; then
             cp "$DEB_SIG_SRC" "release-assets/Bookley_${VER}_amd64.deb.sig"
           fi
-          if [ -n "$APPIMAGE_SIG_SRC" ] || [ -n "$DEB_SIG_SRC" ]; then
-            node -e '
-              const fs = require("node:fs");
-              const rawTag = process.env.RAW_TAG;
-              const ver = rawTag.replace(/^v/, "");
-              const repo = process.env.REPO;
-              const appImageSigPath = process.argv[1];
-              const debSigPath = process.argv[2];
-              const platforms = {};
-              if (appImageSigPath) {
-                const sig = fs.readFileSync(appImageSigPath, "utf8").trim();
-                const entry = {
-                  signature: sig,
-                  url: `https://github.com/${repo}/releases/download/${rawTag}/Bookley_${ver}_amd64.AppImage`,
-                };
-                platforms["linux-x86_64-appimage"] = entry;
-                platforms["linux-x86_64"] = entry;
-              }
-              if (debSigPath) {
-                const sig = fs.readFileSync(debSigPath, "utf8").trim();
-                platforms["linux-x86_64-deb"] = {
-                  signature: sig,
-                  url: `https://github.com/${repo}/releases/download/${rawTag}/Bookley_${ver}_amd64.deb`,
-                };
-              }
-              const manifest = {
-                version: ver,
-                notes: `Bookley v${ver}`,
-                pub_date: new Date().toISOString(),
-                platforms,
-              };
-              fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
-            ' "$APPIMAGE_SIG_SRC" "$DEB_SIG_SRC"
-          fi
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installables
+          path: release-assets/*
+
+  build-windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build Windows NSIS installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri:build -- --bundles nsis
+      - name: Stage versioned Windows asset and updater signature
+        shell: bash
+        env:
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VER="${RAW_TAG#v}"
+          mkdir -p release-assets
+          EXE_SRC=$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*-setup.exe' | head -n 1 || true)
+          if [ -z "$EXE_SRC" ]; then
+            EXE_SRC=$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.exe' | head -n 1 || true)
+          fi
+          test -n "$EXE_SRC"
+          cp "$EXE_SRC" "release-assets/Bookley_${VER}_x64-setup.exe"
+          WIN_SIG_SRC=$(find src-tauri/target/release/bundle/nsis -maxdepth 1 -name '*.sig' | head -n 1 || true)
+          if [ -n "$WIN_SIG_SRC" ]; then
+            cp "$WIN_SIG_SRC" "release-assets/Bookley_${VER}_x64-setup.exe.sig"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installable
           path: release-assets/*
 
   build-android:
@@ -201,17 +207,68 @@ jobs:
           path: release-assets/*
 
   release:
-    needs: [build-linux, build-android]
+    needs: [build-linux, build-windows, build-android]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Gather assets and compute SHA-256 checksums
+      - name: Gather assets, build updater manifest, and compute SHA-256 checksums
+        env:
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
+          VER="${RAW_TAG#v}"
           mkdir -p release-assets
           cp artifacts/*/* release-assets/
-          (cd release-assets && sha256sum Bookley_*.AppImage Bookley_*.deb Bookley_*.apk > SHA256SUMS.txt)
+          APPIMAGE_SIG="release-assets/Bookley_${VER}_amd64.AppImage.sig"
+          DEB_SIG="release-assets/Bookley_${VER}_amd64.deb.sig"
+          WIN_SIG="release-assets/Bookley_${VER}_x64-setup.exe.sig"
+          if [ -f "$APPIMAGE_SIG" ] || [ -f "$DEB_SIG" ] || [ -f "$WIN_SIG" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const rawTag = process.env.RAW_TAG;
+              const ver = rawTag.replace(/^v/, "");
+              const repo = process.env.REPO;
+              const appImageSigPath = process.argv[1];
+              const debSigPath = process.argv[2];
+              const winSigPath = process.argv[3];
+              const platforms = {};
+              if (fs.existsSync(appImageSigPath)) {
+                const sig = fs.readFileSync(appImageSigPath, "utf8").trim();
+                const entry = {
+                  signature: sig,
+                  url: `https://github.com/${repo}/releases/download/${rawTag}/Bookley_${ver}_amd64.AppImage`,
+                };
+                platforms["linux-x86_64-appimage"] = entry;
+                platforms["linux-x86_64"] = entry;
+              }
+              if (fs.existsSync(debSigPath)) {
+                const sig = fs.readFileSync(debSigPath, "utf8").trim();
+                platforms["linux-x86_64-deb"] = {
+                  signature: sig,
+                  url: `https://github.com/${repo}/releases/download/${rawTag}/Bookley_${ver}_amd64.deb`,
+                };
+              }
+              if (fs.existsSync(winSigPath)) {
+                const sig = fs.readFileSync(winSigPath, "utf8").trim();
+                const entry = {
+                  signature: sig,
+                  url: `https://github.com/${repo}/releases/download/${rawTag}/Bookley_${ver}_x64-setup.exe`,
+                };
+                platforms["windows-x86_64-nsis"] = entry;
+                platforms["windows-x86_64"] = entry;
+              }
+              const manifest = {
+                version: ver,
+                notes: `Bookley v${ver}`,
+                pub_date: new Date().toISOString(),
+                platforms,
+              };
+              fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            ' "$APPIMAGE_SIG" "$DEB_SIG" "$WIN_SIG"
+          fi
+          (cd release-assets && sha256sum Bookley_*.AppImage Bookley_*.deb Bookley_*.exe Bookley_*.apk > SHA256SUMS.txt)
           ls -lh release-assets
       - name: Publish GitHub Release
         env:
