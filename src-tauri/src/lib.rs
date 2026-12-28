@@ -13,6 +13,8 @@ fn desktop_install_kind() -> &'static str {
     match tauri::utils::platform::bundle_type() {
         Some(tauri::utils::config::BundleType::AppImage) => "appimage",
         Some(tauri::utils::config::BundleType::Deb) => "deb",
+        Some(tauri::utils::config::BundleType::Nsis) => "nsis",
+        Some(tauri::utils::config::BundleType::Msi) => "msi",
         _ => "other",
     }
 }
@@ -22,7 +24,9 @@ fn desktop_install_kind() -> &'static str {
 fn open_release_url(url: String) -> Result<(), String> {
     const ALLOWED_PREFIX: &str = "https://github.com/LawObare/Bookley/releases/";
     if !url.starts_with(ALLOWED_PREFIX)
-        || !url.chars().all(|c| !c.is_whitespace() && !c.is_control())
+        || !url
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '.' | '_' | '-' | '~'))
     {
         return Err("Invalid release URL".to_string());
     }
