@@ -818,7 +818,11 @@ export function LibraryView({
                         onClick={() => void updater.openDownload()}
                         className="rounded-[6px] border border-[var(--border)] bg-[var(--desk)] px-3 py-1 text-[12.5px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--border)]/60"
                       >
-                        {updater.installKind === 'deb' ? 'Download .deb' : 'Download release'}
+                        {updater.installKind === 'deb'
+                          ? 'Download .deb'
+                          : updater.installKind === 'nsis'
+                            ? 'Download installer'
+                            : 'Download release'}
                       </button>
                       {updater.debInstallCommand && (
                         <button
