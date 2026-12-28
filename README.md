@@ -60,7 +60,7 @@ Bookley is designed around three principles:
 
 - **Offline-first ownership:** Every book PDF, cover image, shelf layout, bookmark, highlight, ink stroke, and note is stored locally on your device. There are no accounts, no sign-in walls, no backend servers, and no subscriptions.
 - **Quiet reading focus:** Interfaces stay minimal so prose and illustrations lead. All fonts, icons, illustrations, 52 decorative shelf props, and the PDF.js worker are bundled directly inside the application.
-- **Private by default:** Zero analytics or telemetry. Network requests occur only when you explicitly look up a word/passage (Dictionary, Wiktionary, or Wikipedia) or when the desktop app performs a read-only update check against GitHub Releases.
+- **Private by default:** Zero analytics or telemetry. Network requests occur only when you explicitly look up a word/passage (Dictionary, Wiktionary, or Wikipedia) or when desktop and Android builds perform read-only update checks against GitHub Releases.
 
 | Platform | Runtime | Installer / Package |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0
 
 **Or via browser:** Download [Bookley_0.1.3_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.deb), then run `sudo apt install ./Bookley_0.1.3_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
 
-To upgrade later, download the newer `.deb` and run the same command. Your library and annotations are preserved in your user data directory.
+To upgrade later, `.deb` installs support signed in-app auto-updates via **Update & Restart** (prompting for your system password via `pkexec`), with direct **Download .deb** and **Copy apt command** fallbacks if authentication is canceled or unavailable. Your library and annotations are preserved in your user data directory.
 
 ### Linux Desktop — Flatpak and Snap
 
@@ -168,7 +168,7 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 2. Open the downloaded file from notifications or your Files app. If prompted, allow your browser or file manager to install unknown apps, then tap **Install**.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
-**Upgrading:** Release APKs are signed with the same persistent release keystore, so installing a newer version over an older release upgrades in place while keeping your imported PDFs, shelves, bookmarks, and annotations intact.
+**Upgrading:** Bookley checks quietly for newer releases on launch and via **Check for updates** in the Library footer, showing a **Download APK** banner when an update is available. Release APKs are signed with the same persistent release keystore, so installing a newer version over an older release upgrades in place while keeping your imported PDFs, shelves, bookmarks, and annotations intact.
 
 ### Verifying Downloads
 

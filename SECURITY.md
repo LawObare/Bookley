@@ -12,8 +12,9 @@ Bookley is designed to keep your reading library private by default:
     - `https://api.dictionaryapi.dev` (Free Dictionary API)
     - `https://en.wiktionary.org` (Wiktionary)
     - `https://en.wikipedia.org` (Wikipedia)
-  - **Read-only desktop auto-updater metadata check** (Linux Tauri builds only, sending no user data or identifiers):
-    - `https://github.com/LawObare/Bookley/releases/latest/download/latest.json` (signatures verified against the public key embedded in `src-tauri/tauri.conf.json`)
+  - **Read-only update metadata checks** (sending no user data or identifiers):
+    - Linux desktop (Tauri builds): `https://github.com/LawObare/Bookley/releases/latest/download/latest.json` (signatures verified against the public key embedded in `src-tauri/tauri.conf.json`)
+    - Android (Capacitor builds): `https://api.github.com/repos/LawObare/Bookley/releases/latest` (read-only version and `.apk` download URL lookup)
 - **HTML sanitization.** External lookup responses are sanitized before rendering in the lookup card.
 
 ## Desktop Hardening (Tauri v2)
