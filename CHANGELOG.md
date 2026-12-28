@@ -3,6 +3,22 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7] - 2026-12-28
+
+Fixes Windows bookshelf drag-and-drop, page flip stability, random zoom panning, sidebar animations, and the empty-screen launch flash.
+
+### Fixed
+- **Empty-Screen Launch Flash**: Removed the default empty-array fallback in `useLiveQuery` (`src/hooks/useLibrary.ts`) and passed `isLoading` into `LibraryView` so `<EmptyState />` does not flash before IndexedDB resolves on startup.
+- **Windows Book Dragging**: Disabled WebView2 native `dragDropEnabled` in `src-tauri/tauri.conf.json` and replaced HTML5 drag-and-drop on books in `StandingBookshelf.tsx` with Pointer Events, a floating drag pill preview, edge auto-scroll, and post-drag click suppression.
+- **Page Flip Stability**: Moved `isPageTurning` to a ref, read `stageSizeRef.current` inside the WebGL `foldRenderer` to avoid recreating contexts on resize/sidebar toggle, debounced `ResizeObserver` updates by 140ms, and skipped redundant canvas paints via `lastRenderedKeyRef`.
+- **Random Zoom Panning**: Added `overflowAnchor: 'none'` on the reader stage, anchored zoom to `[data-zoom-surface="true"]` for two-page spread clamping, cleared sticky desktop pans when `e.buttons === 0`, and added a `waitingForAllFingersUp` guard after releasing a mobile pinch gesture.
+
+### Added
+- **Smooth Sidebar & Sheet Animations**: Added `AnimatePresence` + `motion.div` open/close animations to desktop Contents and Notes panels (skipping transitions while resizing and respecting `prefers-reduced-motion`) and animated the mobile reader sheet backdrop and slide transition.
+
+### Changed
+- **Direct Download Links**: Updated `README.md` links and commands to `v0.1.7`.
+
 ## [0.1.6] - 2026-12-28
 
 Restores the Bookley adaptive launcher icon in CI-built Android APKs.

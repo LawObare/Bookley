@@ -46,6 +46,21 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.7" date="2026-12-28">
+      <description>
+        <p>
+          Fixes Windows book dragging between shelves, page flip stability, random zoom panning,
+          sidebar open/close animations, and the empty-screen launch flash.
+        </p>
+        <ul>
+          <li>Disabled native WebView2 drag interception and switched bookshelf book dragging to Pointer Events</li>
+          <li>Stabilized page flips by reading stage dimensions via ref, debouncing resize updates, and skipping redundant canvas paints</li>
+          <li>Prevented random zoom panning with overflowAnchor none, spread surface anchoring, and mobile pinch guards</li>
+          <li>Added smooth open/close animations to desktop Contents/Notes panels and the mobile reader sheet</li>
+          <li>Kept LibraryView in its loading state until IndexedDB resolves to eliminate the launch flash</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-28">
       <description>
         <p>Restore the Bookley adaptive launcher icon in CI-built Android APKs.</p>
