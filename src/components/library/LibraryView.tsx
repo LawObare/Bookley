@@ -775,7 +775,7 @@ export function LibraryView({
         </div>
       </header>
 
-      {/* Quiet In-App Desktop Update Bar */}
+      {/* Quiet In-App Update Bar */}
       {updater.availableVersion && (
         <div
           role="status"
@@ -785,20 +785,85 @@ export function LibraryView({
           <div className="mx-auto flex max-w-[1220px] flex-wrap items-center justify-between gap-2">
             <span>
               {updater.status === 'downloading'
-                ? `Downloading Bookley v${updater.availableVersion}… ${updater.progressPct}%`
+                ? updater.progressPct >= 100 && updater.installKind === 'deb'
+                  ? `Installing Bookley v${updater.availableVersion}... confirm system password prompt if shown.`
+                  : updater.progressPct >= 100
+                    ? `Installing Bookley v${updater.availableVersion}...`
+                    : `Downloading Bookley v${updater.availableVersion}... ${updater.progressPct}%`
                 : updater.status === 'error'
                   ? updater.error ?? 'Could not install update.'
-                  : `Bookley v${updater.availableVersion} is ready to install.`}
+                  : updater.canSelfInstall
+                    ? `Bookley v${updater.availableVersion} is ready to install.`
+                    : `Bookley v${updater.availableVersion} is available.`}
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={updater.status === 'downloading'}
-                onClick={() => void updater.installUpdate()}
-                className="rounded-[6px] bg-[var(--primary)] px-3 py-1 text-[12.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-60"
-              >
-                {updater.status === 'downloading' ? 'Installing…' : 'Update & Restart'}
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {updater.canSelfInstall ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={updater.status === 'downloading'}
+                    onClick={() => void updater.installUpdate()}
+                    className="rounded-[6px] bg-[var(--primary)] px-3 py-1 text-[12.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-60"
+                  >
+                    {updater.status === 'downloading'
+                      ? 'Installing...'
+                      : updater.status === 'error'
+                        ? 'Retry update'
+                        : 'Update & Restart'}
+                  </button>
+                  {updater.status === 'error' && updater.downloadUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void updater.openDownload()}
+                        className="rounded-[6px] border border-[var(--border)] bg-[var(--desk)] px-3 py-1 text-[12.5px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--border)]/60"
+                      >
+                        {updater.installKind === 'deb' ? 'Download .deb' : 'Download release'}
+                      </button>
+                      {updater.debInstallCommand && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cmd = updater.debInstallCommand;
+                            if (!cmd) return;
+                            navigator.clipboard
+                              .writeText(cmd)
+                              .then(() => {
+                                showNotice(
+                                  'info',
+                                  'Upgrade command copied — paste in Terminal to install.',
+                                );
+                              })
+                              .catch(() => {
+                                showNotice('error', 'Could not copy upgrade command.');
+                              });
+                          }}
+                          className="rounded-[6px] border border-[var(--border)] bg-[var(--desk)] px-3 py-1 text-[12.5px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--border)]/60"
+                        >
+                          Copy apt command
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : updater.mode === 'android' && updater.downloadUrl ? (
+                <a
+                  href={updater.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-[6px] bg-[var(--primary)] px-3 py-1 text-[12.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)]"
+                >
+                  Download APK
+                </a>
+              ) : updater.downloadUrl ? (
+                <button
+                  type="button"
+                  onClick={() => void updater.openDownload()}
+                  className="rounded-[6px] bg-[var(--primary)] px-3 py-1 text-[12.5px] font-semibold text-[var(--primary-ink)] transition-colors hover:bg-[var(--primary-hover)]"
+                >
+                  View release
+                </button>
+              ) : null}
               {updater.status !== 'downloading' && (
                 <button
                   type="button"
@@ -912,7 +977,7 @@ export function LibraryView({
       </main>
 
       {/* Quiet Footer: Licenses, Updates & Backup */}
-      <footer className="safe-pb mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
+      <footer className="safe-pb mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 pt-2 pb-5 text-[12px] text-[var(--ink-muted)] md:px-8">
         <div className="flex items-center gap-3">
           <button
             type="button"
