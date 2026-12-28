@@ -3,6 +3,20 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-28
+
+Cross-platform in-app update support for Android and Linux `.deb` installs, multi-bundle updater signing in CI, and single-source-of-truth app versioning.
+
+### Added
+- **Android In-App Update Checks**: Added quiet post-launch and manual footer **Check for updates** checks on Capacitor Android via a read-only, preflight-free `GET` against `https://api.github.com/repos/LawObare/Bookley/releases/latest` (10s abort timeout), displaying a **Download APK** banner that opens the signed `.apk` in the system browser for seamless in-place upgrades.
+- **Linux `.deb` Signed Auto-Updates**: Updated `.github/workflows/release.yml` to stage `Bookley_<ver>_amd64.deb.sig` alongside `Bookley_<ver>_amd64.AppImage.sig` and publish `linux-x86_64-deb`, `linux-x86_64-appimage`, and backwards-compatible `linux-x86_64` entries in `latest.json`. Added **Retry update**, **Download .deb**, and **Copy apt command** fallback actions in `LibraryView.tsx` if `pkexec` authentication is canceled or unavailable.
+- **Desktop Install-Kind & Safe Release Opener**: Added desktop-only Tauri commands `desktop_install_kind` (`flatpak`, `snap`, `appimage`, `deb`, `other`) and allowlisted `open_release_url` (restricted to `https://github.com/LawObare/Bookley/releases/`) in `src-tauri/src/lib.rs`, keeping Flatpak and Snap on manual footer checks with **View release** links.
+- **Updater Helpers & Tests**: Added `src/hooks/updaterUtils.ts` (strict semver comparison, release URL allowlisting, Android release parser, desktop fallback URL and `apt` command builders) with 11 unit tests in `src/hooks/__tests__/updaterUtils.test.ts`.
+
+### Changed
+- **Single Source of Truth for App Version**: Exposed `__APP_VERSION__` from `package.json` via `vite.config.ts` and `src/vite-env.d.ts`, consumed by both `useAppUpdater.ts` and `LicensesModal.tsx`.
+- **Documentation & Mobile Footer**: Allowed the Library footer to wrap cleanly on narrow phone widths and synced `SECURITY.md`, `README.md` (`v0.1.4` direct install links and update docs), and `docs/06-native-packaging.md`.
+
 ## [0.1.3] - 2026-12-28
 
 Shelf selection on PDF upload, 3D right-side bookshelf overlap fix, neutral empty-library illustration, and refreshed bookshelf screenshots.
