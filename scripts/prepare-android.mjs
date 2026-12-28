@@ -26,11 +26,19 @@ if (!match) {
 const [, major, minor, patch] = match.map(Number);
 const versionCode = Math.max(1, major * 10000 + minor * 100 + patch);
 
-// 2. Copy Bookley adaptive Android launcher icons
-if (fs.existsSync(iconsSrcDir)) {
-  fs.cpSync(iconsSrcDir, resDestDir, { recursive: true, force: true });
-  console.log('Copied Bookley adaptive icons into android/app/src/main/res/.');
+// 2. Copy Bookley adaptive Android launcher icons (fail loudly if missing)
+if (!fs.existsSync(iconsSrcDir)) {
+  console.error(`Missing Bookley Android launcher icons at ${iconsSrcDir}.`);
+  process.exit(1);
 }
+fs.cpSync(iconsSrcDir, resDestDir, { recursive: true, force: true });
+const adaptiveIconSrc = path.join(iconsSrcDir, 'mipmap-anydpi-v26', 'ic_launcher.xml');
+const adaptiveRoundDest = path.join(resDestDir, 'mipmap-anydpi-v26', 'ic_launcher_round.xml');
+if (fs.existsSync(adaptiveIconSrc)) {
+  fs.mkdirSync(path.dirname(adaptiveRoundDest), { recursive: true });
+  fs.copyFileSync(adaptiveIconSrc, adaptiveRoundDest);
+}
+console.log('Copied Bookley adaptive icons into android/app/src/main/res/.');
 
 // 3. Inject "Open with Bookley" PDF intent filter idempotently
 let manifest = fs.readFileSync(manifestPath, 'utf8');
