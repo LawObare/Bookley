@@ -3,6 +3,22 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-28
+
+Shelf selection on PDF upload, 3D right-side bookshelf overlap fix, neutral empty-library illustration, and refreshed bookshelf screenshots.
+
+### Added
+- **PDF Upload Shelf Picker**: Choose the destination shelf (*General* or any custom shelf, defaulting to the last-used shelf) or create a new shelf inline via the **Add to shelf** modal when uploading PDFs, with password-locked PDFs preserving the selected shelf.
+- **Per-Shelf Quick Upload**: Added a quiet `+` button beside each shelf's customize and delete controls to import PDFs directly onto that shelf.
+- **Upload Shelf Helper & Tests**: Added optional `categoryId` forwarding through `useLibrary().importFiles()` and `resolveUploadCategoryId()` validation in `src/db/importPdf.ts` with unit tests in `src/db/__tests__/db.test.ts`.
+
+### Fixed
+- **Right-Side 3D Bookshelf Overlap**: Moved 3D perspective (`perspective: 1400px`, `perspectiveOrigin: 50% 32%`) from the shared shelf row container onto each individual book wrapper in `StandingBookshelf.tsx` and added subtle back-cover shading, eliminating right-side book direction flips and overlap.
+
+### Changed
+- **Neutral Empty-Library Illustration**: Replaced the previous Storyset character SVG (`src/assets/illustrations/empty-library.svg`) with original neutral wooden-bookshelf vector artwork matching Light and Dark modes, and updated `THIRD_PARTY_LICENSES.md` (`5` -> `4` Storyset illustrations).
+- **Refreshed Documentation & Screenshots**: Refreshed all four bookshelf screenshots under `docs/screenshots/`, updated `README.md` with `v0.1.3` direct download links, one-line Linux install/launch/checksum commands, and upload shelf picker documentation.
+
 ## [0.1.2] - 2026-12-27
 
 Named bookmarks in the reader and panels, plus expanded project documentation and feature screenshots.

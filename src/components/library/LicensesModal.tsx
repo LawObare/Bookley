@@ -37,7 +37,7 @@ export function LicensesModal({ onClose }: LicensesModalProps) {
         <div className="flex flex-col gap-5 overflow-y-auto px-5 py-4 text-[13px] leading-relaxed text-[var(--ink-secondary)] sm:px-6 sm:py-5">
           <section>
             <h3 className="font-display text-[14px] font-semibold text-[var(--ink)]">
-              Bookley v0.1.2
+              Bookley v0.1.3
             </h3>
             <p className="mt-1">
               Offline-first personal PDF reader. Source code licensed under the{' '}

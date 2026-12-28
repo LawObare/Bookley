@@ -4,7 +4,7 @@
   <p><strong>Offline-first personal PDF book reader and customizable 3D library for Linux desktop and Android.</strong></p>
   <p>Zero accounts. Zero cloud hosting. Zero telemetry. Your books, shelves, and annotations stay strictly on your device.</p>
   <p>
-    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.2)</strong></a>
+    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.3)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="#installation-and-upgrading">Install</a>
     &nbsp;&middot;&nbsp;
@@ -120,14 +120,14 @@ On phones, shelves wrap automatically into balanced multi-tier wooden bookcases 
 
 Pre-built installables for every release are published on the [GitHub Releases](https://github.com/LawObare/Bookley/releases/latest) page.
 
-### Direct Downloads (v0.1.2)
+### Direct Downloads (v0.1.3)
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| **Linux (x86_64)** | [Bookley_0.1.2_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage) | Recommended — portable, auto-updates in-app |
-| **Debian / Ubuntu** | [Bookley_0.1.2_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb) | System package (install via `apt`) |
-| **Android (8.0+)** | [Bookley_0.1.2_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_android.apk) | Release-signed, upgrades in place |
-| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt) | SHA-256 verification hashes |
+| **Linux (x86_64)** | [Bookley_0.1.3_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.AppImage) | Recommended — portable, auto-updates in-app |
+| **Debian / Ubuntu** | [Bookley_0.1.3_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.deb) | System package (install via `apt`) |
+| **Android (8.0+)** | [Bookley_0.1.3_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_android.apk) | Release-signed, upgrades in place |
+| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.3/SHA256SUMS.txt) | SHA-256 verification hashes |
 
 ### Linux Desktop — AppImage (Recommended)
 
@@ -135,14 +135,14 @@ The AppImage is portable, requires no root access, and includes Bookley's silent
 
 **One-command download and launch:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage && chmod +x Bookley_0.1.2_amd64.AppImage && ./Bookley_0.1.2_amd64.AppImage
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.AppImage && chmod +x Bookley_0.1.3_amd64.AppImage && ./Bookley_0.1.3_amd64.AppImage
 ```
 
-**Or via browser:** Download [Bookley_0.1.2_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
+**Or via browser:** Download [Bookley_0.1.3_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
 
 > **Note for Ubuntu 24.04+ / systems without FUSE 2:** If the AppImage complains about `libfuse.so.2`, install `libfuse2t64` (`sudo apt install libfuse2t64`) or run it directly with:
 > ```bash
-> ./Bookley_0.1.2_amd64.AppImage --appimage-extract-and-run
+> ./Bookley_0.1.3_amd64.AppImage --appimage-extract-and-run
 > ```
 
 Future updates are checked quietly on launch and via **Check for updates** in the Library footer.
@@ -151,10 +151,10 @@ Future updates are checked quietly on launch and via **Check for updates** in th
 
 **One-command download and install:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb && sudo apt install ./Bookley_0.1.2_amd64.deb
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.deb && sudo apt install ./Bookley_0.1.3_amd64.deb
 ```
 
-**Or via browser:** Download [Bookley_0.1.2_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_amd64.deb), then run `sudo apt install ./Bookley_0.1.2_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
+**Or via browser:** Download [Bookley_0.1.3_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_amd64.deb), then run `sudo apt install ./Bookley_0.1.3_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
 
 To upgrade later, download the newer `.deb` and run the same command. Your library and annotations are preserved in your user data directory.
 
@@ -164,7 +164,7 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Android (`.apk`)
 
-1. Tap [Bookley_0.1.2_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.2/Bookley_0.1.2_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
+1. Tap [Bookley_0.1.3_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.3/Bookley_0.1.3_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
 2. Open the downloaded file from notifications or your Files app. If prompted, allow your browser or file manager to install unknown apps, then tap **Install**.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
@@ -172,10 +172,10 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Verifying Downloads
 
-Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, and `.apk` assets. Run this in the same directory as your downloaded installer:
+Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.3/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, and `.apk` assets. Run this in the same directory as your downloaded installer:
 
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.3/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 ### Running Locally and Building from Source
@@ -204,7 +204,7 @@ curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.2/SHA256SUM
 
 ### Customizable 3D Bookshelves and Library
 - **3D Standing Bookcase and Cover Grid:** Switch between recessed 3D wooden bookshelves (click/tap once to turn a book out and preview its cover; click/tap again to open) and a flat Cover Grid view.
-- **User-Defined Category Shelves:** Create, rename, and safely remove custom shelves (for example, *Design & Craft*, *Classics & Literature*, or *Coding*) alongside a *General* shelf for uncategorized books. Deleting a shelf requires a two-step inline confirmation and keeps your books safely in *General*.
+- **User-Defined Category Shelves:** Create, rename, and safely remove custom shelves (for example, *Design & Craft*, *Classics & Literature*, or *Coding*) alongside a *General* shelf for uncategorized books. When uploading PDFs, choose the destination shelf (defaulting to your last-used shelf) or create a new shelf inline — or use any shelf's quiet `+` button to import directly onto it. Deleting a shelf requires a two-step inline confirmation and keeps your books safely in *General*.
 - **5 Wood Finishes and Evening Lamp Glow:** Customize shelves with *Espresso Mahogany*, *Honey Oak*, *Classic Walnut*, *Chalk White*, or *Charcoal*, plus an optional warm Dark Mode evening shelf lamp glow.
 - **52 Offline Bookshelf Props:** Decorate shelves with up to 5 props each across **Plants** (12), **Desk & Study** (16), and **Curios & Collectibles** (24) — all bundled locally as SVGs with varied relative heights and proportions.
 - **Anywhere-on-Shelf Prop Placement:** Drag props with mouse or touch anywhere along a shelf floor (left, center, right, or snapped cleanly between books with 3D cover clearance) via Pointer Events, or tap any prop to nudge it left/right with one tap.
