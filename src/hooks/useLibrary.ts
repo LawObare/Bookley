@@ -13,17 +13,19 @@ import { ingestPdfFile, type IngestPdfResult } from '@/db/importPdf';
 import { deletePdfBytes } from '@/db/storage';
 
 export function useLibrary() {
-  const books = useLiveQuery(
+  const rawBooks = useLiveQuery(
     () => db.books.orderBy('addedAt').reverse().toArray(),
     [],
-    [] as BookRecord[],
   );
 
-  const categories = useLiveQuery(
+  const rawCategories = useLiveQuery(
     () => db.categories.orderBy('order').toArray(),
     [],
-    [] as ShelfCategoryRecord[],
   );
+
+  const isLoading = rawBooks === undefined || rawCategories === undefined;
+  const books = rawBooks ?? [];
+  const categories = rawCategories ?? [];
 
   const importFiles = useCallback(
     async (files: FileList | File[], password?: string, categoryId?: string | null) => {
@@ -147,6 +149,7 @@ export function useLibrary() {
   return {
     books,
     categories,
+    isLoading,
     importFiles,
     renameBook,
     updateBookCover,
