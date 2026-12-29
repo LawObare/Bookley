@@ -45,6 +45,7 @@ import {
   type TouchTextSession,
   type VisualWordBox,
 } from './touchTextSelect';
+import type { HighlightCanvasPreview } from './highlightCanvas';
 
 interface PageAnnotationLayerProps {
   bookId: string;
@@ -59,6 +60,8 @@ interface PageAnnotationLayerProps {
   eraserRadius?: number;
   isCompact?: boolean;
   isInvertedDarkPaper?: boolean;
+  highlightsRenderedOnCanvas?: boolean;
+  onHighlightPreviewChange?: (preview: HighlightCanvasPreview | null) => void;
   onAddAnnotation: (record: AnnotationRecord) => void;
   onUpdateAnnotation: (record: AnnotationRecord) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -81,6 +84,8 @@ export function PageAnnotationLayer({
   eraserRadius = 20,
   isCompact = false,
   isInvertedDarkPaper = false,
+  highlightsRenderedOnCanvas = false,
+  onHighlightPreviewChange,
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
@@ -499,6 +504,27 @@ export function PageAnnotationLayer({
       return prev;
     });
   }, [annotations, width, height, resizeBox]);
+
+  // Sync live eraser and touch-sweep highlight previews to the Canvas 2D compositor
+  useLayoutEffect(() => {
+    if (!onHighlightPreviewChange) return;
+    if (erasePreview === null && liveTextMarkup?.kind !== 'highlight') {
+      onHighlightPreviewChange(null);
+      return;
+    }
+    onHighlightPreviewChange({
+      overrideAnnotations: erasePreview ?? undefined,
+      liveRects: liveTextMarkup?.kind === 'highlight' ? liveTextMarkup.rects : undefined,
+      liveColor: liveTextMarkup?.kind === 'highlight' ? activeHighlightColor : undefined,
+    });
+  }, [erasePreview, liveTextMarkup, activeHighlightColor, onHighlightPreviewChange]);
+
+  useLayoutEffect(() => {
+    if (!onHighlightPreviewChange) return;
+    return () => {
+      onHighlightPreviewChange(null);
+    };
+  }, [onHighlightPreviewChange]);
 
   // Listen for desktop mouse text selection completion in highlight/markup modes.
   // Touch users sweep directly over text with live preview via handleLayerPointer*.
@@ -1252,44 +1278,46 @@ export function PageAnnotationLayer({
             : undefined,
       }}
     >
-      {/* Dedicated Highlight Marker Layer: mix-blend-mode multiply keeps PDF text dark & crisp */}
-      <svg
-        viewBox={`0 0 1000 ${vbHeight}`}
-        className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
-        style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
-      >
-        {renderedAnnotations.map((ann) => {
-          if (ann.payload.kind !== 'highlight') return null;
-          const opacity = getHighlightOpacity(ann.color, isInvertedDarkPaper);
-          return (
-            <g key={ann.id}>
-              {ann.payload.rects.map((rect, idx) => {
-                const seed = `${ann.id}-${idx}`;
-                return (
-                  <path
-                    key={seed}
-                    d={buildHandHighlightPath(rect, seed, vbHeight)}
-                    fill={ann.color}
-                    fillOpacity={opacity}
-                  />
-                );
-              })}
+      {/* Dedicated Highlight Marker Layer: fallback SVG when highlights are not composited on canvas */}
+      {!highlightsRenderedOnCanvas && (
+        <svg
+          viewBox={`0 0 1000 ${vbHeight}`}
+          className="pointer-events-none absolute inset-0 z-[2] h-full w-full"
+          style={{ mixBlendMode: isInvertedDarkPaper ? 'screen' : 'multiply' }}
+        >
+          {renderedAnnotations.map((ann) => {
+            if (ann.payload.kind !== 'highlight') return null;
+            const opacity = getHighlightOpacity(ann.color, isInvertedDarkPaper);
+            return (
+              <g key={ann.id}>
+                {ann.payload.rects.map((rect, idx) => {
+                  const seed = `${ann.id}-${idx}`;
+                  return (
+                    <path
+                      key={seed}
+                      d={buildHandHighlightPath(rect, seed, vbHeight)}
+                      fill={ann.color}
+                      fillOpacity={opacity}
+                    />
+                  );
+                })}
+              </g>
+            );
+          })}
+          {liveTextMarkup?.kind === 'highlight' && (
+            <g>
+              {liveTextMarkup.rects.map((rect, idx) => (
+                <path
+                  key={`live-hl-${idx}`}
+                  d={buildHandHighlightPath(rect, `live-hl-${idx}`, vbHeight)}
+                  fill={activeHighlightColor}
+                  fillOpacity={getHighlightOpacity(activeHighlightColor, isInvertedDarkPaper)}
+                />
+              ))}
             </g>
-          );
-        })}
-        {liveTextMarkup?.kind === 'highlight' && (
-          <g>
-            {liveTextMarkup.rects.map((rect, idx) => (
-              <path
-                key={`live-hl-${idx}`}
-                d={buildHandHighlightPath(rect, `live-hl-${idx}`, vbHeight)}
-                fill={activeHighlightColor}
-                fillOpacity={getHighlightOpacity(activeHighlightColor, isInvertedDarkPaper)}
-              />
-            ))}
-          </g>
-        )}
-      </svg>
+          )}
+        </svg>
+      )}
 
       {/* Isotropic SVG Layer for Hand-Drawn Strikes, Underlines & Circles */}
       <svg

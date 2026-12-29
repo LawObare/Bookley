@@ -2,6 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import * as pdfjsLib from 'pdfjs-dist';
 import type { AnnotationRecord, DarkPaperMode } from '@/db/schema';
 import type { MarkupSubtool, ReaderTool } from './annotationUtils';
+import {
+  compositeHighlightsOnCanvas,
+  supportsCanvas2dFilter,
+  type HighlightCanvasPreview,
+} from './highlightCanvas';
 import { PageAnnotationLayer } from './PageAnnotationLayer';
 import {
   getPaperBackdropColor,
@@ -122,8 +127,43 @@ export function PdfPageCanvas({
   const [baseSize, setBaseSize] = useState<{ width: number; height: number } | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isRendering, setIsRendering] = useState(true);
+  const [highlightPreview, setHighlightPreview] = useState<HighlightCanvasPreview | null>(null);
+  const [canvasRenderVersion, setCanvasRenderVersion] = useState(0);
+  const [canvasFilterSupported, setCanvasFilterSupported] = useState(true);
   const renderedPageRef = useRef<number | null>(null);
   const lastRenderedKeyRef = useRef<string | null>(null);
+  const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseCanvasKeyRef = useRef<string | null>(null);
+
+  const filter = getDarkPaperFilter(isDark, darkPaperMode);
+  const backdropColor = getPaperBackdropColor(isDark, darkPaperMode);
+  const isInvertedDarkPaper = isDark && darkPaperMode === 'smart';
+  const pageKey = makePageBitmapKey(bookId, pageNumber);
+
+  const copyToBaseCanvas = (source: HTMLCanvasElement, key: string) => {
+    const base = baseCanvasRef.current ?? document.createElement('canvas');
+    baseCanvasRef.current = base;
+    if (base.width !== source.width) base.width = source.width;
+    if (base.height !== source.height) base.height = source.height;
+    const baseCtx = base.getContext('2d');
+    if (baseCtx) {
+      baseCtx.globalCompositeOperation = 'source-over';
+      baseCtx.globalAlpha = 1;
+      baseCtx.drawImage(source, 0, 0);
+    }
+    baseCanvasKeyRef.current = key;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (baseCanvasRef.current) {
+        baseCanvasRef.current.width = 0;
+        baseCanvasRef.current.height = 0;
+        baseCanvasRef.current = null;
+      }
+      baseCanvasKeyRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!fillContainer) return;
@@ -172,17 +212,32 @@ export function PdfPageCanvas({
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const cached = sharedPageBitmapCache.get(makePageBitmapKey(bookId, pageNumber));
+    const cached = sharedPageBitmapCache.get(pageKey);
     if (!cached || cached.width <= 0 || cached.height <= 0) return;
-    canvas.width = cached.width;
-    canvas.height = cached.height;
     const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(cached, 0, 0);
+    setCanvasFilterSupported(supportsCanvas2dFilter(ctx));
+    copyToBaseCanvas(cached, pageKey);
+    const composited =
+      baseCanvasRef.current &&
+      compositeHighlightsOnCanvas({
+        canvas,
+        baseCanvas: baseCanvasRef.current,
+        annotations,
+        preview: highlightPreview,
+        filter,
+        isInvertedDarkPaper,
+      });
+    if (!composited) {
+      canvas.width = cached.width;
+      canvas.height = cached.height;
+      if (ctx) {
+        ctx.drawImage(cached, 0, 0);
+      }
     }
     renderedPageRef.current = pageNumber;
     setIsRendering(false);
-  }, [bookId, pageNumber]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookId, pageNumber, pageKey]);
 
   useEffect(() => {
     if (targetW < 10 || targetH < 10) return;
@@ -248,16 +303,31 @@ export function PdfPageCanvas({
         await renderTask.promise;
         if (cancelled) return;
 
-        canvas.width = scratchCanvas.width;
-        canvas.height = scratchCanvas.height;
+        copyToBaseCanvas(scratchCanvas, pageKey);
         const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(scratchCanvas, 0, 0);
+        setCanvasFilterSupported(supportsCanvas2dFilter(ctx));
+        const composited =
+          baseCanvasRef.current &&
+          compositeHighlightsOnCanvas({
+            canvas,
+            baseCanvas: baseCanvasRef.current,
+            annotations,
+            preview: highlightPreview,
+            filter,
+            isInvertedDarkPaper,
+          });
+        if (!composited) {
+          canvas.width = scratchCanvas.width;
+          canvas.height = scratchCanvas.height;
+          if (ctx) {
+            ctx.drawImage(scratchCanvas, 0, 0);
+          }
         }
-        snapshotCanvasToCache(makePageBitmapKey(bookId, pageNumber), scratchCanvas);
+        snapshotCanvasToCache(pageKey, scratchCanvas);
         renderedPageRef.current = pageNumber;
         lastRenderedKeyRef.current = nextKey;
         completed = true;
+        setCanvasRenderVersion((v) => v + 1);
 
         // Mount selectable text layer over the crisp canvas
         const container = textLayerRef.current;
@@ -327,8 +397,37 @@ export function PdfPageCanvas({
     };
   }, [doc, bookId, pageNumber, targetW, targetH, fillContainer, zoom, isCompact]);
 
-  const filter = getDarkPaperFilter(isDark, darkPaperMode);
-  const backdropColor = getPaperBackdropColor(isDark, darkPaperMode);
+  // Re-composite highlights directly on the canvas whenever annotations, previews, or dark paper change
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const base = baseCanvasRef.current;
+    if (!canvas || !base || baseCanvasKeyRef.current !== pageKey) return;
+    const ctx = canvas.getContext('2d');
+    const filterOk = supportsCanvas2dFilter(ctx);
+    setCanvasFilterSupported(filterOk);
+    if (filter && !filterOk) return;
+    compositeHighlightsOnCanvas({
+      canvas,
+      baseCanvas: base,
+      annotations,
+      preview: highlightPreview,
+      filter,
+      isInvertedDarkPaper,
+    });
+  }, [
+    bookId,
+    pageNumber,
+    pageKey,
+    annotations,
+    highlightPreview,
+    filter,
+    isDark,
+    darkPaperMode,
+    isInvertedDarkPaper,
+    canvasRenderVersion,
+  ]);
+
+  const canCompositeHighlights = (!filter || canvasFilterSupported) && typeof Path2D !== 'undefined';
 
   // Compute CSS dimensions synchronously on zoom/resize commit (using fallbackRatio on frame 1)
   const displayDimensions =
@@ -391,7 +490,7 @@ export function PdfPageCanvas({
             ...(displayDimensions
               ? { width: displayDimensions.width, height: displayDimensions.height }
               : undefined),
-            ...(filter ? { filter } : undefined),
+            ...(!canCompositeHighlights && filter ? { filter } : undefined),
           }}
         />
 
@@ -438,7 +537,9 @@ export function PdfPageCanvas({
             activeHighlightColor={activeHighlightColor}
             eraserRadius={eraserRadius}
             isCompact={isCompact}
-            isInvertedDarkPaper={isDark && darkPaperMode === 'smart'}
+            isInvertedDarkPaper={isInvertedDarkPaper}
+            highlightsRenderedOnCanvas={canCompositeHighlights}
+            onHighlightPreviewChange={setHighlightPreview}
             onAddAnnotation={onAddAnnotation}
             onUpdateAnnotation={onUpdateAnnotation}
             onDeleteAnnotation={onDeleteAnnotation}
