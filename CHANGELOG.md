@@ -3,6 +3,17 @@
 All notable changes to Bookley are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.8] - 2026-12-29
+
+Fixes washed-out text under highlights by compositing highlight strokes directly on the PDF canvas.
+
+### Fixed
+- **Crisp Text Under Highlights**: Added `src/reader/highlightCanvas.ts` to composite highlight annotations directly onto the PDF `<canvas>` with Canvas 2D `multiply` (or `screen` for inverted `smart` dark paper), bypassing CSS `mix-blend-mode` drops on WebKitGTK and GPU-composited layers.
+- **Clean Cache & Preview Sync**: Kept an un-highlighted `baseCanvasRef` in `PdfPageCanvas.tsx` (so `sharedPageBitmapCache` never bakes in highlights), avoided double-applying dark-paper filters, synced live eraser and touch-sweep highlight previews from `PageAnnotationLayer.tsx`, and kept the SVG highlight layer as a fallback when `ctx.filter` is unsupported.
+
+### Changed
+- **Direct Download Links**: Updated `README.md` links and commands to `v0.1.8`.
+
 ## [0.1.7] - 2026-12-28
 
 Fixes Windows bookshelf drag-and-drop, page flip stability, random zoom panning, sidebar animations, and the empty-screen launch flash.

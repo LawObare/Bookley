@@ -46,6 +46,18 @@
   <url type="vcs-browser">https://github.com/LawObare/Bookley</url>
 
   <releases>
+    <release version="0.1.8" date="2026-12-29">
+      <description>
+        <p>
+          Fixes washed-out text under highlights by compositing highlights directly on the PDF
+          canvas with multiply/screen blending instead of relying on CSS mix-blend-mode.
+        </p>
+        <ul>
+          <li>Added Canvas 2D highlight compositing so PDF text stays dark and crisp on WebKitGTK and GPU-composited canvases</li>
+          <li>Preserved live eraser and touch-sweep previews, smart dark paper screen blending, and SVG fallback when ctx.filter is unavailable</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.7" date="2026-12-28">
       <description>
         <p>
