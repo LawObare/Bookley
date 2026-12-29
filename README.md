@@ -4,7 +4,7 @@
   <p><strong>Offline-first personal PDF book reader and customizable 3D library for Linux, Windows, and Android.</strong></p>
   <p>Zero accounts. Zero cloud hosting. Zero telemetry. Your books, shelves, and annotations stay strictly on your device.</p>
   <p>
-    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.7)</strong></a>
+    <a href="https://github.com/LawObare/Bookley/releases/latest"><strong>Latest Release (v0.1.8)</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="#installation-and-upgrading">Install</a>
     &nbsp;&middot;&nbsp;
@@ -122,15 +122,15 @@ On phones, shelves wrap automatically into balanced multi-tier wooden bookcases 
 
 Pre-built installables for every release are published on the [GitHub Releases](https://github.com/LawObare/Bookley/releases/latest) page.
 
-### Direct Downloads (v0.1.7)
+### Direct Downloads (v0.1.8)
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| **Linux (x86_64)** | [Bookley_0.1.7_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.AppImage) | Recommended — portable, auto-updates in-app |
-| **Debian / Ubuntu** | [Bookley_0.1.7_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.deb) | System package (install via `apt`) |
-| **Windows (x64)** | [Bookley_0.1.7_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_x64-setup.exe) | NSIS installer, auto-updates in-app |
-| **Android (8.0+)** | [Bookley_0.1.7_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_android.apk) | Release-signed, upgrades in place |
-| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.7/SHA256SUMS.txt) | SHA-256 verification hashes |
+| **Linux (x86_64)** | [Bookley_0.1.8_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.AppImage) | Recommended — portable, auto-updates in-app |
+| **Debian / Ubuntu** | [Bookley_0.1.8_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.deb) | System package (install via `apt`) |
+| **Windows (x64)** | [Bookley_0.1.8_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_x64-setup.exe) | NSIS installer, auto-updates in-app |
+| **Android (8.0+)** | [Bookley_0.1.8_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_android.apk) | Release-signed, upgrades in place |
+| **Checksums** | [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.8/SHA256SUMS.txt) | SHA-256 verification hashes |
 
 ### Linux Desktop — AppImage (Recommended)
 
@@ -138,14 +138,14 @@ The AppImage is portable, requires no root access, and includes Bookley's silent
 
 **One-command download and launch:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.AppImage && chmod +x Bookley_0.1.7_amd64.AppImage && ./Bookley_0.1.7_amd64.AppImage
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.AppImage && chmod +x Bookley_0.1.8_amd64.AppImage && ./Bookley_0.1.8_amd64.AppImage
 ```
 
-**Or via browser:** Download [Bookley_0.1.7_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
+**Or via browser:** Download [Bookley_0.1.8_amd64.AppImage](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.AppImage), right-click the file -> **Properties** -> enable **Executable as Program**, then double-click to launch.
 
 > **Note for Ubuntu 24.04+ / systems without FUSE 2:** If the AppImage complains about `libfuse.so.2`, install `libfuse2t64` (`sudo apt install libfuse2t64`) or run it directly with:
 > ```bash
-> ./Bookley_0.1.7_amd64.AppImage --appimage-extract-and-run
+> ./Bookley_0.1.8_amd64.AppImage --appimage-extract-and-run
 > ```
 
 Future updates are checked quietly on launch and via **Check for updates** in the Library footer.
@@ -154,10 +154,10 @@ Future updates are checked quietly on launch and via **Check for updates** in th
 
 **One-command download and install:**
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.deb && sudo apt install ./Bookley_0.1.7_amd64.deb
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.deb && sudo apt install ./Bookley_0.1.8_amd64.deb
 ```
 
-**Or via browser:** Download [Bookley_0.1.7_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_amd64.deb), then run `sudo apt install ./Bookley_0.1.7_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
+**Or via browser:** Download [Bookley_0.1.8_amd64.deb](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_amd64.deb), then run `sudo apt install ./Bookley_0.1.8_amd64.deb` in the folder where it was saved (using `apt install ./` resolves system dependencies cleanly instead of opening the `.deb` in Archive Manager).
 
 To upgrade later, `.deb` installs support signed in-app auto-updates via **Update & Restart** (prompting for your system password via `pkexec`), with direct **Download .deb** and **Copy apt command** fallbacks if authentication is canceled or unavailable. Your library and annotations are preserved in your user data directory.
 
@@ -167,13 +167,13 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Windows Desktop (`.exe`)
 
-1. Download [Bookley_0.1.7_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_x64-setup.exe) (Windows 10/11, 64-bit) and run it to install per-user (no administrator password required).
+1. Download [Bookley_0.1.8_x64-setup.exe](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_x64-setup.exe) (Windows 10/11, 64-bit) and run it to install per-user (no administrator password required).
 2. Because this release installer is not yet Authenticode code-signed, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info -> Run anyway** to continue.
 3. Future updates are checked quietly on launch and via **Check for updates** in the Library footer, using signed manifests in `latest.json` (`windows-x86_64-nsis` / `windows-x86_64`). Your books and annotations stay in `%APPDATA%\app.bookley.reader\`.
 
 ### Android (`.apk`)
 
-1. Tap [Bookley_0.1.7_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.7/Bookley_0.1.7_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
+1. Tap [Bookley_0.1.8_android.apk](https://github.com/LawObare/Bookley/releases/download/v0.1.8/Bookley_0.1.8_android.apk) directly on your Android device (Android 8.0 / API 26 or newer) to start downloading.
 2. Open the downloaded file from notifications or your Files app. If prompted, allow your browser or file manager to install unknown apps, then tap **Install**.
 3. To open PDFs directly from other apps, choose **Open with -> Bookley** from any file manager, mail client, or chat app.
 
@@ -181,10 +181,10 @@ Packaging definitions are included in this repository under [`packaging/flatpak/
 
 ### Verifying Downloads
 
-Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.7/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, `.exe`, and `.apk` assets. Run this in the same directory as your downloaded installer:
+Every release includes [SHA256SUMS.txt](https://github.com/LawObare/Bookley/releases/download/v0.1.8/SHA256SUMS.txt) covering the `.AppImage`, `.deb`, `.exe`, and `.apk` assets. Run this in the same directory as your downloaded installer:
 
 ```bash
-curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.7/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
+curl -fLO https://github.com/LawObare/Bookley/releases/download/v0.1.8/SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 ### Running Locally and Building from Source
